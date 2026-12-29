@@ -154,3 +154,133 @@ def compare_two_materials(md_a: str, md_b: str, threshold: float = 0.72) -> dict
         "only_in_a": only_in_a,
         "only_in_b": only_in_b,
     }
+
+
+def compare_multiple_materials(materials: list[StudyMaterial], threshold: float = 0.72) -> dict:
+    """多份资料（2~10 份）多班/跨层次聚合同频比对。
+
+    工作原理（贪心中心聚类）：
+    - 从每份资料抽取题目或知识要点，归一化后与已有聚类中心做相似度比对（≥ threshold）；
+    - 同一份资料内不重复计次，统计每个考点在多少份资料中命中（hit_count）及具体命中班级/考纲域；
+    - 按命中份数从高到低排序，一眼识别全班重合必考点、多班重合重点与单班独有差异。
+    """
+    clusters: list[dict] = []
+
+    for m in materials:
+        units = _extract_comparable_units(m.content_md)
+        seen_clusters_in_m: set[int] = set()
+        src_info = {
+            "material_id": m.id,
+            "title": m.title,
+            "semester": m.semester,
+            "education_level": m.education_level,
+            "major": m.major,
+            "teacher_name": m.teacher_name,
+            "class_name": m.class_name,
+            "scope_key": f"{m.semester} · {m.education_level} · {m.major}",
+        }
+
+        for u in units:
+            nu = normalize_stem(u)
+            if not nu:
+                continue
+
+            best_idx = -1
+            best_sim = 0.0
+            for c_idx, cl in enumerate(clusters):
+                if c_idx in seen_clusters_in_m:
+                    continue
+                cn = cl["norm"]
+                if cn == nu:
+                    best_idx = c_idx
+                    best_sim = 1.0
+                    break
+                if abs(len(cn) - len(nu)) / max(len(cn), len(nu)) > 0.45:
+                    continue
+                sim = SequenceMatcher(None, cn, nu).ratio()
+                if sim >= threshold and sim > best_sim:
+                    best_sim = sim
+                    best_idx = c_idx
+
+            if best_idx >= 0:
+                seen_clusters_in_m.add(best_idx)
+                clusters[best_idx]["sources"].append({**src_info, "matched_text": u, "similarity": round(best_sim * 100, 1)})
+            else:
+                new_idx = len(clusters)
+                seen_clusters_in_m.add(new_idx)
+                clusters.append(
+                    {
+                        "norm": nu,
+                        "text": u,
+                        "sources": [{**src_info, "matched_text": u, "similarity": 100.0}],
+                    }
+                )
+
+    total_docs = len(materials)
+    distinct_scopes = sorted({f"{m.semester} · {m.education_level} · {m.major}" for m in materials})
+    distinct_levels = sorted({m.education_level for m in materials})
+    distinct_teachers = sorted({m.teacher_name for m in materials if m.teacher_name})
+
+    ranked: list[dict] = []
+    for cl in clusters:
+        srcs = cl["sources"]
+        hit_count = len(srcs)
+        hit_scopes = sorted({s["scope_key"] for s in srcs})
+        hit_levels = sorted({s["education_level"] for s in srcs})
+        ranked.append(
+            {
+                "text": cl["text"],
+                "hit_count": hit_count,
+                "total_materials": total_docs,
+                "hit_rate": round(hit_count * 100.0 / total_docs, 1),
+                "is_full_overlap": hit_count == total_docs,
+                "is_cross_scope": len(hit_scopes) > 1,
+                "hit_levels": hit_levels,
+                "sources": srcs,
+            }
+        )
+
+    ranked.sort(key=lambda x: (-x["hit_count"], x["text"]))
+
+    full_overlap = [r for r in ranked if r["hit_count"] == total_docs]
+    partial_overlap = [r for r in ranked if 1 < r["hit_count"] < total_docs]
+    unique_items = [r for r in ranked if r["hit_count"] == 1]
+
+    same_exam_scope = len(distinct_scopes) == 1
+    same_teacher = len(distinct_teachers) == 1
+    scope_notice = ""
+    if not same_exam_scope:
+        scope_notice = (
+            f"本次多份比对跨越 {len(distinct_scopes)} 个考纲域（{' / '.join(distinct_levels)}）："
+            f"共同命中 {len(full_overlap) + len(partial_overlap)} 条跨层次/跨专业通识高频考点；"
+            f"各考纲域独有差异请结合本专业要求甄别。"
+        )
+
+    return {
+        "total_materials": total_docs,
+        "same_exam_scope": same_exam_scope,
+        "same_teacher": same_teacher,
+        "distinct_scopes": distinct_scopes,
+        "scope_notice": scope_notice,
+        "materials": [
+            {
+                "id": m.id,
+                "title": m.title,
+                "semester": m.semester,
+                "education_level": m.education_level,
+                "major": m.major,
+                "teacher_name": m.teacher_name,
+                "class_name": m.class_name,
+            }
+            for m in materials
+        ],
+        "summary": {
+            "total_points": len(ranked),
+            "full_overlap_count": len(full_overlap),
+            "partial_overlap_count": len(partial_overlap),
+            "unique_count": len(unique_items),
+        },
+        "full_overlap": full_overlap,
+        "partial_overlap": partial_overlap,
+        "unique_items": unique_items,
+    }

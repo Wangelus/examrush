@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import AICallLog, AnswerRecord, ExamRecord, Favorite, Question, Subject, User, WrongBook
 from ..security import get_current_user
+from ..services.importance import compute_questions_importance, list_mention_facets
 
 router = APIRouter(prefix="/api/stats", tags=["学习统计看板"])
 
@@ -204,3 +205,78 @@ def stats_overview(current_user: User = Depends(get_current_user), db: Session =
         }
 
     return result
+
+
+@router.get("/high-frequency")
+def high_frequency_radar(
+    subject_id: int | None = None,
+    semester: str = "",
+    education_level: str = "",
+    major: str = "",
+    teacher_name: str = "",
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """分考纲域高频考点频率分布与重要度排行（供 ECharts 图表与必考清单使用）。"""
+    stmt = (
+        select(Question, Subject.name)
+        .join(Subject, Subject.id == Question.subject_id)
+        .where(Question.status == "published")
+    )
+    if subject_id is not None:
+        stmt = stmt.where(Question.subject_id == subject_id)
+    rows = db.execute(stmt).all()
+
+    q_ids = [q.id for q, _ in rows]
+    imp_map = compute_questions_importance(
+        db,
+        q_ids,
+        semester=semester,
+        education_level=education_level,
+        major=major,
+        teacher_name=teacher_name,
+    )
+
+    tier_defs = [
+        ("must", "极高概率必考"),
+        ("high", "高频重点"),
+        ("normal", "考纲划题重点"),
+        ("ref", "跨专业/易错参考"),
+        ("base", "常规题"),
+    ]
+    tier_counts = {k: 0 for k, _ in tier_defs}
+
+    scored_rows = []
+    for q, sname in rows:
+        info = imp_map[q.id]
+        tier_counts[info.tier] = tier_counts.get(info.tier, 0) + 1
+        if info.score > 0:
+            scored_rows.append((info.score, q, sname, info))
+
+    scored_rows.sort(key=lambda x: (-x[0], x[1].id))
+
+    top_questions = [
+        {
+            "question_id": q.id,
+            "subject_id": q.subject_id,
+            "subject_name": sname,
+            "type": q.type,
+            "type_label": TYPE_NAMES.get(q.type, q.type),
+            "stem": q.stem[:140],
+            "score": info.score,
+            "tier": info.tier,
+            "label": info.label,
+            "same_scope_classes": info.same_scope_classes,
+            "other_scope_hits": info.other_scope_hits,
+            "wrong_user_count": info.wrong_user_count,
+        }
+        for _, q, sname, info in scored_rows[:15]
+    ]
+
+    return {
+        "total_questions": len(rows),
+        "highlighted_count": len(scored_rows),
+        "facets": list_mention_facets(db, subject_id=subject_id),
+        "distribution": [{"tier": k, "label": lbl, "count": tier_counts[k]} for k, lbl in tier_defs],
+        "top_questions": top_questions,
+    }

@@ -27,6 +27,7 @@ from ..schemas import (
 )
 from ..security import get_current_user, require_admin
 from ..services.community import (
+    compare_multiple_materials,
     compare_two_materials,
     compute_content_hash,
     find_similar_question,
@@ -576,55 +577,45 @@ def compare_materials(
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """同考纲域双班资料比对：高亮共同划到的高频重合考点与各自独有差异。"""
-    if payload.material_a_id == payload.material_b_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择两份不同的资料进行比对")
+    """支持 2~10 份多班/跨层次社区资料聚合同频比对（同时向下兼容双份比对入参）。"""
+    ids = list(dict.fromkeys(payload.material_ids))
+    if not ids and payload.material_a_id and payload.material_b_id:
+        ids = list(dict.fromkeys([payload.material_a_id, payload.material_b_id]))
 
-    ma = db.get(StudyMaterial, payload.material_a_id)
-    mb = db.get(StudyMaterial, payload.material_b_id)
-    if ma is None or mb is None:
+    if len(ids) < 2:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请至少选择 2 份不同的资料进行比对")
+    if len(ids) > 10:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="单次最多同时比对 10 份资料")
+
+    mats_map = {m.id: m for m in db.scalars(select(StudyMaterial).where(StudyMaterial.id.in_(ids))).all()}
+    materials = [mats_map[i] for i in ids if i in mats_map]
+    if len(materials) < 2:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="所选资料不存在")
 
-    same_scope = (
-        ma.subject_id == mb.subject_id
-        and ma.semester == mb.semester
-        and ma.education_level == mb.education_level
-        and ma.major == mb.major
-    )
-    same_teacher = bool(ma.teacher_name and ma.teacher_name == mb.teacher_name)
+    multi_res = compare_multiple_materials(materials)
 
-    scope_warning = ""
-    if not same_scope:
-        scope_warning = (
-            f"注意：两份资料不属于同一同卷考纲域（A：{ma.semester}/{ma.education_level}/{ma.major} vs "
-            f"B：{mb.semester}/{mb.education_level}/{mb.major}），试卷范围可能不同，重合度仅供参考！"
+    # 保持旧双班字段兼容，方便 2 份比对也能直接读取 overlap_rate / common_count / scope_warning
+    if len(materials) == 2:
+        ma, mb = materials[0], materials[1]
+        two_diff = compare_two_materials(ma.content_md, mb.content_md)
+        scope_warning = ""
+        if not multi_res["same_exam_scope"]:
+            scope_warning = (
+                f"注意：两份资料不属于同一同卷考纲域（A：{ma.semester}/{ma.education_level}/{ma.major} vs "
+                f"B：{mb.semester}/{mb.education_level}/{mb.major}），试卷范围可能不同，重合度仅供参考！"
+            )
+        multi_res.update(
+            {
+                "scope_warning": scope_warning,
+                "material_a": multi_res["materials"][0],
+                "material_b": multi_res["materials"][1],
+                **two_diff,
+            }
         )
+    else:
+        multi_res["scope_warning"] = multi_res["scope_notice"]
 
-    diff = compare_two_materials(ma.content_md, mb.content_md)
-    return {
-        "same_exam_scope": same_scope,
-        "same_teacher": same_teacher,
-        "scope_warning": scope_warning,
-        "material_a": {
-            "id": ma.id,
-            "title": ma.title,
-            "semester": ma.semester,
-            "education_level": ma.education_level,
-            "major": ma.major,
-            "teacher_name": ma.teacher_name,
-            "class_name": ma.class_name,
-        },
-        "material_b": {
-            "id": mb.id,
-            "title": mb.title,
-            "semester": mb.semester,
-            "education_level": mb.education_level,
-            "major": mb.major,
-            "teacher_name": mb.teacher_name,
-            "class_name": mb.class_name,
-        },
-        **diff,
-    }
+    return multi_res
 
 
 @router.post("/materials/{material_id}/extract-to-bank")

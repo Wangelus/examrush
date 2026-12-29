@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
 import { renderMarkdown } from '@/utils/markdown'
+import { downloadCustomPack } from '@/utils/download'
 import QuestionCard from '@/components/student/QuestionCard.vue'
 
 const props = defineProps({
@@ -163,6 +164,17 @@ function toggleGlobalExpand(qid) {
   expandedGlobalId.value = expandedGlobalId.value === qid ? null : qid
 }
 
+function exportWrong(format) {
+  const subj = props.subjects.find((s) => s.id === filters.subject_id)
+  downloadCustomPack({
+    scope: 'wrongbook',
+    format,
+    subject_id: filters.subject_id,
+    only_due: filters.scope === 'due',
+    filenameHint: `${subj?.name || '全部科目'}-我的错题冲刺本`,
+  })
+}
+
 defineExpose({
   loadWrongBook: () => {
     loadWrongBook()
@@ -212,6 +224,23 @@ defineExpose({
         </el-radio-group>
 
         <el-button @click="loadWrongBook" :loading="loading">刷新</el-button>
+        <el-button
+          type="primary"
+          plain
+          size="small"
+          :disabled="summary.active_count === 0"
+          @click="exportWrong('html')"
+        >
+          导出错题 HTML
+        </el-button>
+        <el-button
+          plain
+          size="small"
+          :disabled="summary.active_count === 0"
+          @click="exportWrong('md')"
+        >
+          导出错题 MD
+        </el-button>
       </div>
 
       <div v-loading="loading" class="wrong-list">

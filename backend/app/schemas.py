@@ -207,11 +207,17 @@ class PracticeQuestionOut(BaseModel):
     origin: str
     blank_count: int = 0
     is_favorited: bool = False
+    importance_score: float = 0.0
+    importance_tier: str = "base"
+    importance_label: str = ""
+    same_scope_classes: list[str] = Field(default_factory=list)
+    other_scope_hits: int = 0
 
 
 class PracticeListOut(BaseModel):
     total: int
     source_groups: list[str]
+    scope_facets: dict[str, list[str]] = Field(default_factory=dict)
     items: list[PracticeQuestionOut]
 
 
@@ -411,8 +417,9 @@ class MaterialCommentCreate(BaseModel):
 
 
 class MaterialCompareRequest(BaseModel):
-    material_a_id: int
-    material_b_id: int
+    material_ids: list[int] = Field(default_factory=list)
+    material_a_id: int | None = None
+    material_b_id: int | None = None
 
 
 class MaterialExtractRequest(BaseModel):

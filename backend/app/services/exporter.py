@@ -34,10 +34,73 @@ def _to_skill_question(q: Question, idx: int) -> dict:
 
 def render_offline_quiz_html(subject: Subject, questions: list[Question]) -> str:
     """将科目与已发布题目列表渲染为 100% 离线单文件 HTML 字符串。"""
-    title_safe = html.escape(subject.name)
-    desc_safe = html.escape(subject.description or "由 ExamRush 期末冲刺刷题系统导出的 100% 离线单文件刷题包")
+    return render_custom_offline_html(
+        title=subject.name,
+        description=subject.description or "由 ExamRush 期末冲刺刷题系统导出的 100% 离线单文件刷题包",
+        storage_key=f"examrush_offline_subject_{subject.id}_v1",
+        questions=questions,
+    )
+
+
+def render_questions_markdown(title: str, description: str, questions: list[Question]) -> str:
+    """将任意题目集合导出为结构化 Markdown 复习讲义（含题源、选项、标准答案与解析）。"""
+    type_names = {
+        "single": "单选题",
+        "multi": "多选题",
+        "judge": "判断题",
+        "blank": "填空题",
+        "subjective": "简答/计算题",
+    }
     exported_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    storage_key = f"examrush_offline_subject_{subject.id}_v1"
+    lines = [
+        f"# 《{title}》复习题库导出（Markdown）",
+        "",
+        f"> {description} ｜ 共 {len(questions)} 题 ｜ 导出时间：{exported_at}",
+        "",
+        "---",
+        "",
+    ]
+    for idx, q in enumerate(questions, start=1):
+        tname = type_names.get(q.type, q.type)
+        badge = q.source_badge or q.source_group or "题库"
+        lines.append(f"### {idx}. [{tname}]（{badge}）")
+        lines.append("")
+        lines.append(q.stem.strip())
+        if q.options:
+            lines.append("")
+            for opt in q.options:
+                lines.append(f"- {opt}")
+        ans = q.answer
+        if q.type == "judge":
+            ans_str = "正确 (√)" if ans is True else "错误 (×)" if ans is False else "（暂无）"
+        elif isinstance(ans, list):
+            if q.type == "blank":
+                ans_str = "；".join(" / ".join(s) if isinstance(s, list) else str(s) for s in ans)
+            else:
+                ans_str = "".join(str(x) for x in ans)
+        else:
+            ans_str = str(ans) if ans not in (None, "") else "（暂无）"
+        lines.append("")
+        lines.append(f"**【参考答案】** {ans_str}")
+        if q.explanation:
+            lines.append("")
+            lines.append(f"**【详细解析】** {q.explanation.strip()}")
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_custom_offline_html(
+    title: str,
+    description: str,
+    storage_key: str,
+    questions: list[Question],
+) -> str:
+    """将任意题目集合（科目/错题本/收藏夹/高频必考）渲染为 100% 离线单文件 HTML。"""
+    title_safe = html.escape(title)
+    desc_safe = html.escape(description)
+    exported_at = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     payload = [_to_skill_question(q, idx) for idx, q in enumerate(questions, start=1)]
     # 防止题目文本里包含 "</script>" 提前闭合 script 标签（XSS 安全转义）
@@ -158,7 +221,7 @@ def render_offline_quiz_html(subject: Subject, questions: list[Question]) -> str
 </div>
 
 <script>
-const COURSE_NAME = {json.dumps(subject.name, ensure_ascii=False)};
+const COURSE_NAME = {json.dumps(title, ensure_ascii=False)};
 const STORAGE_KEY = {json.dumps(storage_key, ensure_ascii=False)};
 const QUESTIONS = {questions_json};
 

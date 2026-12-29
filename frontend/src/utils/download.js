@@ -62,3 +62,40 @@ export async function downloadCommunityMd(materialId, title) {
     ElMessage.error('下载 Markdown 失败')
   }
 }
+
+export async function downloadCustomPack(options) {
+  const { scope, format = 'html', filenameHint = 'ExamRush导出', ...rest } = options
+  const token = localStorage.getItem(TOKEN_KEY)
+  const params = { scope, format }
+  for (const [k, v] of Object.entries(rest)) {
+    if (v !== null && v !== undefined && v !== '') params[k] = v
+  }
+  try {
+    const resp = await axios.get('/api/export/custom', {
+      params,
+      responseType: 'blob',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      timeout: 30000,
+    })
+    const url = URL.createObjectURL(resp.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${filenameHint}.${format === 'md' ? 'md' : 'html'}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已导出 ${a.download}`)
+  } catch (err) {
+    let msg = '导出失败，当前条件下可能暂无题目'
+    if (err.response?.data instanceof Blob) {
+      try {
+        const obj = JSON.parse(await err.response.data.text())
+        if (obj.detail) msg = obj.detail
+      } catch {
+        // ignore
+      }
+    }
+    ElMessage.error(msg)
+  }
+}

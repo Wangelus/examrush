@@ -69,11 +69,12 @@ const commentForm = reactive({
 })
 const postingComment = ref(false)
 
-// 双班比对弹窗
+// 多班聚合比对弹窗（支持 2~10 份资料）
 const compareVisible = ref(false)
 const comparing = ref(false)
-const compareForm = reactive({ material_a_id: null, material_b_id: null })
+const compareIds = ref([])
 const compareResult = ref(null)
+const showUniqueInCompare = ref(false)
 
 const detailHtml = computed(() => renderMarkdown(detail.value?.material?.content_md || ''))
 
@@ -263,21 +264,25 @@ async function handleExtractToBank(mat) {
 
 function openCompare() {
   compareResult.value = null
-  if (materials.value.length >= 2) {
-    compareForm.material_a_id = materials.value[0].id
-    compareForm.material_b_id = materials.value[1].id
-  }
+  showUniqueInCompare.value = false
+  compareIds.value = materials.value.slice(0, Math.min(4, materials.value.length)).map((m) => m.id)
   compareVisible.value = true
 }
 
+function selectAllForCompare() {
+  compareIds.value = materials.value.slice(0, 10).map((m) => m.id)
+}
+
 async function runCompare() {
-  if (!compareForm.material_a_id || !compareForm.material_b_id) {
-    ElMessage.warning('请选择两份要对比的资料')
+  if (compareIds.value.length < 2) {
+    ElMessage.warning('请至少选择 2 份资料进行比对（最多 10 份）')
     return
   }
   comparing.value = true
   try {
-    compareResult.value = await http.post('/community/materials/compare', compareForm)
+    compareResult.value = await http.post('/community/materials/compare', {
+      material_ids: compareIds.value,
+    })
   } finally {
     comparing.value = false
   }
@@ -292,7 +297,7 @@ async function runCompare() {
         <p>按「学期 · 培养层次 · 专业 · 教师 · 班级」归档，统一转 Markdown 在线阅读、SHA-256 防冗余、赞踩评论众审及双班划题比对。</p>
       </div>
       <div class="head-actions">
-        <el-button @click="openCompare">同卷双班比对</el-button>
+        <el-button @click="openCompare">多班资料重合比对</el-button>
         <el-button type="primary" @click="uploadVisible = true">分享上传资料</el-button>
       </div>
     </div>
@@ -613,27 +618,27 @@ async function runCompare() {
       </div>
     </el-drawer>
 
-    <!-- 弹窗 2：同考纲域双班资料比对 -->
-    <el-dialog v-model="compareVisible" title="同考纲域双班资料比对（发现共同划到的必考重合点）" width="820px">
+    <!-- 弹窗 2：多班 / 跨层次资料聚合同频比对（支持 2~10 份） -->
+    <el-dialog v-model="compareVisible" title="多班 / 跨层次资料重合比对（支持 2~10 份）" width="880px">
       <div class="compare-picker">
-        <el-select v-model="compareForm.material_a_id" placeholder="选择资料 A（如计科1班）" style="flex: 1">
+        <el-select
+          v-model="compareIds"
+          multiple
+          collapse-tags
+          collapse-tags-tooltip
+          :multiple-limit="10"
+          placeholder="选择 2~10 份资料（如 计科1班、计科2班、计科3班 或 专科班）"
+          style="flex: 1"
+        >
           <el-option
             v-for="m in materials"
             :key="m.id"
-            :label="`[${m.education_level}/${m.major}/${m.class_name || '未填班'}] ${m.title}`"
+            :label="`[${m.education_level}·${m.major}·${m.class_name || m.teacher_name || '未填班'}] ${m.title}`"
             :value="m.id"
           />
         </el-select>
-        <span style="font-weight: 700; color: var(--er-primary)">VS</span>
-        <el-select v-model="compareForm.material_b_id" placeholder="选择资料 B（如计科2班）" style="flex: 1">
-          <el-option
-            v-for="m in materials"
-            :key="m.id"
-            :label="`[${m.education_level}/${m.major}/${m.class_name || '未填班'}] ${m.title}`"
-            :value="m.id"
-          />
-        </el-select>
-        <el-button type="primary" :loading="comparing" @click="runCompare">开始比对</el-button>
+        <el-button @click="selectAllForCompare">全选当前列表</el-button>
+        <el-button type="primary" :loading="comparing" @click="runCompare">开始聚合比对</el-button>
       </div>
 
       <div v-if="compareResult" class="compare-body">
@@ -648,41 +653,75 @@ async function runCompare() {
         <el-alert
           v-else
           type="success"
-          :title="`同卷考纲域一致${compareResult.same_teacher ? '且为同一任课教师' : ''} · 考点重合率 ${compareResult.overlap_rate}%（共同命中 ${compareResult.common_count} 条）`"
+          :title="`全部 ${compareResult.total_materials} 份资料同属考纲域「${compareResult.distinct_scopes[0]}」${compareResult.same_teacher ? '且为同一教师' : ''} · 全部重合 ${compareResult.summary.full_overlap_count} 条 · 多班重合 ${compareResult.summary.partial_overlap_count} 条`"
           show-icon
           :closable="false"
           style="margin-bottom: 12px"
         />
 
+        <!-- 1. 全员共同命中 -->
         <div class="cmp-block common-block">
-          <h4>🔥 共同划到的高频重合重点（{{ compareResult.common_count }} 条）</h4>
-          <ul v-if="compareResult.common_items.length">
-            <li v-for="(it, idx) in compareResult.common_items" :key="idx">
-              {{ it.text_a }}
-              <el-tag size="small" type="danger" effect="plain" style="margin-left: 6px">相似度 {{ it.similarity }}%</el-tag>
-            </li>
-          </ul>
-          <div v-else class="muted-tip">两份资料未检测到高相似度重合条目</div>
+          <h4>🔥 全部 {{ compareResult.total_materials }} 份共同命中（极高概率必考 · {{ compareResult.summary.full_overlap_count }} 条）</h4>
+          <div v-if="compareResult.full_overlap.length" class="cluster-list">
+            <div v-for="(it, idx) in compareResult.full_overlap" :key="idx" class="cluster-item">
+              <div class="cluster-text">
+                <el-tag type="danger" size="small" effect="dark" style="margin-right: 6px">
+                  {{ it.hit_count }}/{{ it.total_materials }} 份 ({{ it.hit_rate }}%)
+                </el-tag>
+                <el-tag v-if="it.is_cross_scope" type="warning" size="small" effect="plain" style="margin-right: 6px">
+                  本/专跨层次共同命中
+                </el-tag>
+                {{ it.text }}
+              </div>
+              <div class="cluster-tags">
+                <el-tag v-for="s in it.sources" :key="s.material_id" size="small" effect="plain">
+                  {{ s.education_level }} · {{ s.class_name || s.title }}
+                </el-tag>
+              </div>
+            </div>
+          </div>
+          <div v-else class="muted-tip">所选全部 {{ compareResult.total_materials }} 份资料暂无 100% 共同命中条目</div>
         </div>
 
-        <el-row :gutter="12" style="margin-top: 12px">
-          <el-col :span="12">
-            <div class="cmp-block">
-              <h4>仅在 A（{{ compareResult.material_a.class_name || compareResult.material_a.title }}）</h4>
-              <ul>
-                <li v-for="(u, idx) in compareResult.only_in_a" :key="idx">{{ u }}</li>
-              </ul>
+        <!-- 2. 多班部分重合 -->
+        <div v-if="compareResult.partial_overlap.length" class="cmp-block" style="margin-top: 12px">
+          <h4>⚡ 多班重合重点（2 ~ {{ compareResult.total_materials - 1 }} 份命中 · {{ compareResult.summary.partial_overlap_count }} 条）</h4>
+          <div class="cluster-list">
+            <div v-for="(it, idx) in compareResult.partial_overlap" :key="idx" class="cluster-item">
+              <div class="cluster-text">
+                <el-tag type="warning" size="small" effect="light" style="margin-right: 6px">
+                  {{ it.hit_count }}/{{ it.total_materials }} 份 ({{ it.hit_rate }}%)
+                </el-tag>
+                {{ it.text }}
+              </div>
+              <div class="cluster-tags">
+                <el-tag v-for="s in it.sources" :key="s.material_id" size="small" type="info" effect="plain">
+                  {{ s.education_level }} · {{ s.class_name || s.title }}
+                </el-tag>
+              </div>
             </div>
-          </el-col>
-          <el-col :span="12">
-            <div class="cmp-block">
-              <h4>仅在 B（{{ compareResult.material_b.class_name || compareResult.material_b.title }}）</h4>
-              <ul>
-                <li v-for="(u, idx) in compareResult.only_in_b" :key="idx">{{ u }}</li>
-              </ul>
+          </div>
+        </div>
+
+        <!-- 3. 单份独有（可折叠） -->
+        <div class="cmp-block" style="margin-top: 12px">
+          <div style="display: flex; justify-content: space-between; align-items: center">
+            <h4 style="margin: 0">📌 仅单份资料出现的独有条目（{{ compareResult.summary.unique_count }} 条）</h4>
+            <el-button link type="primary" size="small" @click="showUniqueInCompare = !showUniqueInCompare">
+              {{ showUniqueInCompare ? '收起' : '展开查看' }}
+            </el-button>
+          </div>
+          <div v-if="showUniqueInCompare" class="cluster-list" style="margin-top: 8px">
+            <div v-for="(it, idx) in compareResult.unique_items" :key="idx" class="cluster-item">
+              <div class="cluster-text">
+                <el-tag size="small" type="info" effect="plain" style="margin-right: 6px">
+                  {{ it.sources[0].education_level }} · {{ it.sources[0].class_name || it.sources[0].title }}
+                </el-tag>
+                {{ it.text }}
+              </div>
             </div>
-          </el-col>
-        </el-row>
+          </div>
+        </div>
       </div>
     </el-dialog>
   </div>
@@ -992,5 +1031,30 @@ async function runCompare() {
 .muted-tip {
   font-size: 13px;
   color: var(--er-muted);
+}
+
+.cluster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cluster-item {
+  background: #fff;
+  border: 1px solid var(--er-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.cluster-text {
+  font-size: 13px;
+  color: var(--er-text);
+  margin-bottom: 4px;
+}
+
+.cluster-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 </style>

@@ -135,6 +135,14 @@ const correctAnswerHtml = computed(() => {
         <span v-if="props.question.source_badge" class="source-badge">
           {{ props.question.source_badge }}
         </span>
+        <span
+          v-if="props.question.importance_label"
+          class="imp-badge"
+          :class="`imp-${props.question.importance_tier || 'normal'}`"
+          :title="`重要度得分 ${props.question.importance_score}`"
+        >
+          {{ props.question.importance_label }}
+        </span>
         <span v-if="props.question.origin === 'ai_variant'" class="ai-badge">AI 自创变式</span>
       </div>
 
@@ -345,6 +353,31 @@ const correctAnswerHtml = computed(() => {
   background: #ecfdf5;
   padding: 2px 8px;
   border-radius: 4px;
+}
+
+.imp-badge {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.imp-badge.imp-must {
+  background: #fdf2f2;
+  color: var(--er-danger);
+  border: 1px solid #f5c6c6;
+}
+
+.imp-badge.imp-high {
+  background: #fff4ed;
+  color: var(--er-warn);
+  border: 1px solid #f4cfb8;
+}
+
+.imp-badge.imp-normal,
+.imp-badge.imp-ref {
+  background: var(--er-primary-soft);
+  color: var(--er-primary);
 }
 
 .q-stem {

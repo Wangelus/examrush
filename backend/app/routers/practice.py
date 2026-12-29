@@ -16,37 +16,52 @@ from ..schemas import (
 )
 from ..security import get_current_user
 from ..services.grader import grade_answer
+from ..services.importance import ImportanceInfo, compute_questions_importance, list_mention_facets
 from ..services.review import record_review_pass, record_wrong
 
 router = APIRouter(prefix="/api/practice", tags=["学生练习"])
 
 
-def to_practice_question(q: Question, fav_ids: set[int]) -> PracticeQuestionOut:
-    """将完整题目脱敏为学生作答对象（不暴露 answer 和 explanation）。"""
+def to_practice_question(
+    q: Question,
+    fav_ids: set[int],
+    imp: ImportanceInfo | None = None,
+) -> PracticeQuestionOut:
+    """将完整题目脱敏为学生作答对象（不暴露 answer 和 explanation），并附带分考纲域重要度徽章。"""
     blank_count = 0
     if q.type == "blank":
         blank_count = len(q.answer) if isinstance(q.answer, list) and len(q.answer) > 0 else 1
     item = PracticeQuestionOut.model_validate(q)
     item.blank_count = blank_count
     item.is_favorited = q.id in fav_ids
+    if imp is not None:
+        item.importance_score = imp.score
+        item.importance_tier = imp.tier
+        item.importance_label = imp.label
+        item.same_scope_classes = imp.same_scope_classes
+        item.other_scope_hits = imp.other_scope_hits
     return item
 
 
 @router.get("/questions", response_model=PracticeListOut)
 def get_practice_questions(
     subject_id: int,
-    mode: str = Query(default="sequential", pattern="^(sequential|random)$"),
+    mode: str = Query(default="sequential", pattern="^(sequential|random|important)$"),
     q_type: str | None = Query(default=None, alias="type"),
     source_group: str | None = None,
     only_favorited: bool = False,
+    semester: str = "",
+    education_level: str = "",
+    major: str = "",
+    teacher_name: str = "",
+    strict_scope: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """获取某科目的已发布刷题列表，支持顺序/随机、按题型、按题源、仅收藏筛选。"""
+    """获取某科目的已发布刷题列表，支持顺序/随机/高频必考优先及分考纲域筛选。"""
     if db.get(Subject, subject_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="题库不存在")
 
-    # 收集该科目的全部题源分组，供前端筛选栏展示
     source_groups = sorted(
         {
             sg
@@ -57,6 +72,7 @@ def get_practice_questions(
             ).all()
         }
     )
+    scope_facets = list_mention_facets(db, subject_id=subject_id)
 
     fav_ids = set(
         db.scalars(select(Favorite.question_id).where(Favorite.user_id == current_user.id)).all()
@@ -69,17 +85,33 @@ def get_practice_questions(
         stmt = stmt.where(Question.source_group == source_group)
     if only_favorited:
         if not fav_ids:
-            return PracticeListOut(total=0, source_groups=source_groups, items=[])
+            return PracticeListOut(total=0, source_groups=source_groups, scope_facets=scope_facets, items=[])
         stmt = stmt.where(Question.id.in_(fav_ids))
 
     questions = list(db.scalars(stmt.order_by(Question.id.asc())).all())
+    imp_map = compute_questions_importance(
+        db,
+        [q.id for q in questions],
+        semester=semester,
+        education_level=education_level,
+        major=major,
+        teacher_name=teacher_name,
+    )
+
+    # 严格同卷模式：仅保留当前选定考纲域中实际被划到的题目（隔离外专业/专科卷）
+    if strict_scope and (semester or education_level or major or teacher_name):
+        questions = [q for q in questions if len(imp_map[q.id].same_scope_classes) > 0]
+
     if mode == "random":
         random.shuffle(questions)
+    elif mode == "important":
+        questions.sort(key=lambda q: (-imp_map[q.id].score, q.id))
 
     return PracticeListOut(
         total=len(questions),
         source_groups=source_groups,
-        items=[to_practice_question(q, fav_ids) for q in questions],
+        scope_facets=scope_facets,
+        items=[to_practice_question(q, fav_ids, imp_map.get(q.id)) for q in questions],
     )
 
 
