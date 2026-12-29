@@ -1,0 +1,33 @@
+/* 学术讲义纸感配色（与你 Skill 中的 Academic Paper Aesthetic 保持一致） */
+:root {
+  --er-bg: #faf9f6;
+  --er-card: #ffffff;
+  --er-border: #e6e2d8;
+  --er-primary: #2b4c7e;
+  --er-primary-soft: #eef3fa;
+  --er-success: #2f7d57;
+  --er-danger: #b83b3b;
+  --er-warn: #c25e28;
+  --er-text: #1f2937;
+  --er-muted: #6b7280;
+
+  /* 覆盖 Element Plus 主题主色 */
+  --el-color-primary: #2b4c7e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background-color: var(--er-bg);
+  color: var(--er-text);
+  line-height: 1.6;
+}
+
+a {
+  color: var(--er-primary);
+  text-decoration: none;
+}
