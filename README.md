@@ -47,10 +47,11 @@
    npm install
    npm run dev
    ```
-3. **运行后端自动化测试（24 项用例）**：
+3. **运行独立测试包（24 项用例）**：
+   - 双击 `test-suite/run_tests.bat`，或在 `test-suite` 目录下运行：
    ```powershell
-   cd backend
-   .\.venv\Scripts\pytest -v
+   cd test-suite
+   ..\backend\.venv\Scripts\pytest -v
    ```
 
 ---
@@ -74,9 +75,9 @@
 
 ```text
 examrush/
-├── start.bat                  # Windows 一键启动脚本
-├── package_submission.ps1     # 一键打干净课设提交 ZIP 脚本
-├── backend/
+├── start.bat                  # Windows 一键启动脚本（单端口托管）
+├── package_submission.ps1     # 生成与开发原版隔离的「老师验收版」目录与 ZIP
+├── backend/                   # 网站后端源码（纯业务代码）
 │   ├── app/
 │   │   ├── main.py            # FastAPI 入口 + 单端口 Vue SPA 静态托管
 │   │   ├── config.py          # 环境变量与配置中心
@@ -85,15 +86,19 @@ examrush/
 │   │   ├── schemas.py         # Pydantic 请求校验与响应脱敏模式
 │   │   ├── security.py        # bcrypt 加盐哈希 + JWT 鉴权 + RBAC 依赖
 │   │   ├── routers/           # auth / subjects / questions / imports / practice / exams / wrongbook / ai / export / stats / community
-│   │   └── services/          # parsers(docx/pdf/rule/skill_html) / grader / review / exporter / community / importance / ai(gateway/detector/registry/adapters)
-│   ├── tests/                 # 自动化单元测试与集成测试
+│   │   └── services/          # parsers / grader / review / exporter / community / importance / ai
 │   ├── seed.py                # 幂等演示数据初始化脚本
 │   ├── .env.example           # 环境变量配置模板
 │   └── requirements.txt       # Python 依赖清单
-├── frontend/
-│   ├── src/                   # Vue 3 源码（views / components / stores / router / api / utils）
+├── frontend/                  # 网站前端源码（Vue 3）
+│   ├── src/                   # views / components / stores / router / api / utils
 │   └── dist/                  # 预编译静态产物（交作业时打包，支持免 Node.js 运行）
-└── docs/                      # 技术方案、需求池与 8 篇分阶段架构学习笔记
+├── test-suite/                # 独立自动化测试包（与网站业务源码清晰分离）
+│   ├── tests/                 # 24 项单元与接口集成测试（独立临时库隔离）
+│   ├── pytest.ini             # 测试配置
+│   ├── run_tests.bat          # Windows 一键运行测试包
+│   └── README.md              # 测试包覆盖矩阵与说明
+└── docs/                      # 技术方案、需求池与 9 篇分阶段架构学习笔记
 ```
 
 ## 五、配套文档与学习笔记
