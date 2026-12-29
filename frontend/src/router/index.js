@@ -11,7 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import HomeView from '@/views/HomeView.vue'
 import LoginView from '@/views/LoginView.vue'
 import AdminView from '@/views/AdminView.vue'
-import PlaceholderView from '@/views/PlaceholderView.vue'
+import PracticeView from '@/views/PracticeView.vue'
 
 const routes = [
   {
@@ -29,11 +29,10 @@ const routes = [
   {
     path: '/practice',
     name: 'practice',
-    component: PlaceholderView,
+    component: PracticeView,
     meta: {
       title: '学生刷题中心',
       requiresAuth: true,
-      stage: '第④阶段开发：顺序/随机练习、模拟考试、错题本',
     },
   },
   {

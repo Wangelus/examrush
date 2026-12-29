@@ -184,3 +184,119 @@ class ImportResultOut(BaseModel):
     imported_count: int
     type_summary: dict[str, int]
     preview: list[QuestionOut]
+
+
+# ---------------- 练习、模拟考试与错题本 ----------------
+
+
+class PracticeQuestionOut(BaseModel):
+    """学生作答视图：不包含标准答案与解析，防止前端抓包剧透。"""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject_id: int
+    chapter: str
+    type: str
+    stem: str
+    options: list[str]
+    hint: str
+    difficulty: int
+    source_group: str
+    source_badge: str
+    origin: str
+    blank_count: int = 0
+    is_favorited: bool = False
+
+
+class PracticeListOut(BaseModel):
+    total: int
+    source_groups: list[str]
+    items: list[PracticeQuestionOut]
+
+
+class PracticeCheckRequest(BaseModel):
+    question_id: int
+    user_answer: Any = None
+
+
+class PracticeCheckResponse(BaseModel):
+    question_id: int
+    is_correct: bool | None
+    needs_self_eval: bool
+    correct_answer: Any
+    explanation: str
+    wrong_book_added: bool = False
+    wrong_book_stage: int | None = None
+    wrong_book_mastered: bool = False
+
+
+class SelfEvalRequest(BaseModel):
+    question_id: int
+    is_correct: bool
+
+
+class ExamStartRequest(BaseModel):
+    subject_id: int
+    question_count: int = Field(default=20, ge=1, le=100)
+    types: list[QuestionType] = Field(default_factory=list)
+    duration_minutes: int = Field(default=30, ge=5, le=180)
+
+
+class ExamSubmitRequest(BaseModel):
+    answers: dict[str, Any] = Field(default_factory=dict)
+    duration_sec: int = Field(default=0, ge=0)
+
+
+class ExamQuestionResultOut(BaseModel):
+    question: PracticeQuestionOut
+    user_answer: Any = None
+    is_correct: bool | None = None
+    needs_self_eval: bool = False
+    correct_answer: Any = None
+    explanation: str = ""
+
+
+class ExamRecordOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject_id: int
+    subject_name: str = ""
+    question_count: int = 0
+    score: float
+    total_score: float
+    duration_sec: int
+    status: str
+    created_at: datetime
+    submitted_at: datetime | None = None
+
+
+class ExamDetailOut(ExamRecordOut):
+    duration_minutes: int = 30
+    correct_count: int = 0
+    wrong_count: int = 0
+    pending_self_eval_count: int = 0
+    questions: list[ExamQuestionResultOut] = Field(default_factory=list)
+
+
+class WrongBookItemOut(BaseModel):
+    id: int
+    question_id: int
+    subject_id: int
+    subject_name: str
+    wrong_count: int
+    stage: int
+    next_review_at: datetime | None
+    mastered: bool
+    is_due: bool
+    question: QuestionOut
+
+
+class WrongBookSummaryOut(BaseModel):
+    total: int
+    active_count: int
+    due_count: int
+    mastered_count: int
+    items: list[WrongBookItemOut]
+
