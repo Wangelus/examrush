@@ -1,13 +1,16 @@
 /**
- * Vue Router 前端路由
+ * Vue Router 前端路由 + 全局前置守卫
  *
- * 知识点：SPA（单页应用）
- * - 整个前端只有一个 index.html，切换页面时浏览器不会刷新整个网页
- * - 而是由 Vue Router 根据 URL 路径，把对应的 Vue 组件渲染到 <router-view /> 里
- * - 第②阶段我们会在这里加上"路由守卫"（beforeEach），没登录不能进刷题/后台页
+ * 知识点：为什么前后端都要做权限拦截？
+ * - 前端路由守卫：优化体验（没登录自动跳登录页、学生不显示后台入口）
+ * - 后端 Depends(require_admin)：真正的安全防线（防止有人绕过页面直接用 curl/Postman 调接口）
  */
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import HomeView from '@/views/HomeView.vue'
+import LoginView from '@/views/LoginView.vue'
+import AdminView from '@/views/AdminView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 
 const routes = [
@@ -18,22 +21,64 @@ const routes = [
     meta: { title: '系统概览' },
   },
   {
+    path: '/login',
+    name: 'login',
+    component: LoginView,
+    meta: { title: '登录与注册', guestOnly: true },
+  },
+  {
     path: '/practice',
     name: 'practice',
     component: PlaceholderView,
-    meta: { title: '学生刷题中心', stage: '第④阶段开发：顺序/随机练习、模拟考试、错题本' },
+    meta: {
+      title: '学生刷题中心',
+      requiresAuth: true,
+      stage: '第④阶段开发：顺序/随机练习、模拟考试、错题本',
+    },
   },
   {
     path: '/admin',
     name: 'admin',
-    component: PlaceholderView,
-    meta: { title: '题库管理后台', stage: '第③阶段开发：题库管理、多格式资料导入、草稿审核' },
+    component: AdminView,
+    meta: {
+      title: '题库管理后台',
+      requiresAuth: true,
+      requiresAdmin: true,
+    },
   },
 ]
 
 const router = createRouter({
   history: createWebHistory(),
   routes,
+})
+
+router.beforeEach(async (to) => {
+  const authStore = useAuthStore()
+
+  // 刷新浏览器后首次进入路由：如果本地存有 Token，先向后端核实一次身份
+  if (!authStore.initialized) {
+    await authStore.fetchMe()
+  }
+
+  // 1. 需要登录但未登录 → 跳转登录页，并记住原本想去的地址
+  if (to.meta.requiresAuth && !authStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
+
+  // 2. 需要管理员权限但当前是学生 → 拦截并回首页
+  if (to.meta.requiresAdmin && !authStore.isAdmin) {
+    ElMessage.error('无权限访问管理后台（仅管理员可进入）')
+    return { path: '/' }
+  }
+
+  // 3. 已登录用户访问登录页 → 直接送去对应首页
+  if (to.meta.guestOnly && authStore.isLoggedIn) {
+    return { path: authStore.isAdmin ? '/admin' : '/practice' }
+  }
+
+  return true
 })
 
 router.afterEach((to) => {

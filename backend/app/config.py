@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     # SQLite 数据库就是一个文件
     database_url: str = f"sqlite:///{(BASE_DIR / 'data' / 'examrush.db').as_posix()}"
 
-    # JWT 签名密钥：生产环境务必在 .env 中改成随机长字符串
-    secret_key: str = "dev-only-change-me"
+    # JWT 签名密钥（HS256 建议至少 32 字节）：生产环境务必在 .env 中改成随机长字符串
+    secret_key: str = "examrush-dev-secret-key-please-change-in-production"
     access_token_expire_minutes: int = 60 * 24
 
     # 允许跨域访问的前端地址（开发时 Vite 跑在 5173 端口）

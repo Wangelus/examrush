@@ -1,13 +1,8 @@
-from fastapi.testclient import TestClient
-
-from app.main import app
-
-
-def test_health_ok():
-    # with 语句会触发 lifespan（自动建表）
-    with TestClient(app) as client:
-        resp = client.get("/api/health")
+def test_health_ok(client):
+    resp = client.get("/api/health")
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
     assert set(body["tables"]) == {"user", "subject", "question"}
+    # 默认管理员在初始化时自动创建，因此 user 表至少有 1 条记录
+    assert body["tables"]["user"] >= 1

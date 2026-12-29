@@ -1,34 +1,47 @@
 /**
  * 统一 HTTP 请求封装（Axios）
  *
- * 知识点：为什么要封装 Axios，而不是到处直接 fetch？
- * 1. 统一前缀（baseURL: '/api'）和超时时间
- * 2. 请求拦截器：第②阶段登录做好后，这里自动给每个请求带上 JWT Token
- * 3. 响应拦截器：统一拆包 data、统一弹出错误提示，避免每个页面写一堆 try/catch
+ * 知识点：
+ * 1. 请求拦截器：自动从 localStorage 读取 JWT，放进 Authorization: Bearer <token>
+ * 2. 响应拦截器：统一拆包 data、弹出错误提示；遇到 401（Token 失效）自动清理本地登录态
  */
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+
+export const TOKEN_KEY = 'examrush_token'
 
 const http = axios.create({
   baseURL: '/api',
   timeout: 15000,
 })
 
-// 请求拦截器
 http.interceptors.request.use((config) => {
-  const token = localStorage.getItem('examrush_token')
+  const token = localStorage.getItem(TOKEN_KEY)
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
   return config
 })
 
-// 响应拦截器
 http.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    const msg = error.response?.data?.detail || error.message || '网络请求失败'
-    ElMessage.error(msg)
+    const status = error.response?.status
+    const url = error.config?.url || ''
+    const detail = error.response?.data?.detail
+
+    // 如果不是登录/注册接口本身报 401，说明本地保存的 Token 已过期或失效
+    if (status === 401 && !url.includes('/auth/login') && !url.includes('/auth/register')) {
+      localStorage.removeItem(TOKEN_KEY)
+    }
+
+    // 允许静默请求（如页面初次启动检查 /auth/me）跳过弹窗
+    if (!error.config?.silent) {
+      const msg = Array.isArray(detail)
+        ? detail.map((d) => d.msg).join('；')
+        : detail || error.message || '网络请求失败'
+      ElMessage.error(msg)
+    }
     return Promise.reject(error)
   },
 )

@@ -31,7 +31,7 @@ const architectureLayers = [
 <template>
   <div class="home">
     <section class="hero-card">
-      <div class="hero-tag">阶段 ① · 项目骨架与前后端联通</div>
+      <div class="hero-tag">Vue 3 + FastAPI + SQLite · 前后端分离</div>
       <h1>ExamRush 期末冲刺刷题系统</h1>
       <p class="hero-desc">
         将散落在 Word、PDF、图片、Markdown 中的复习资料统一入库，提供在线练习、模拟考试、错题闭环、AI 出题与离线 HTML 刷题包导出。

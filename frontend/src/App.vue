@@ -1,9 +1,20 @@
 <script setup>
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const router = useRouter()
+const authStore = useAuthStore()
+
 const activePath = computed(() => route.path)
+
+function handleLogout() {
+  authStore.logout()
+  ElMessage.success('已退出登录')
+  router.push('/login')
+}
 </script>
 
 <template>
@@ -15,22 +26,36 @@ const activePath = computed(() => route.path)
           <span class="brand-text">ExamRush · 期末冲刺刷题系统</span>
         </router-link>
 
-        <el-menu
-          :default-active="activePath"
-          mode="horizontal"
-          :ellipsis="false"
-          router
-          class="nav-menu"
-        >
-          <el-menu-item index="/">系统概览</el-menu-item>
-          <el-menu-item index="/practice">学生刷题</el-menu-item>
-          <el-menu-item index="/admin">管理后台</el-menu-item>
-        </el-menu>
+        <div class="header-right">
+          <el-menu
+            :default-active="activePath"
+            mode="horizontal"
+            :ellipsis="false"
+            router
+            class="nav-menu"
+          >
+            <el-menu-item index="/">系统概览</el-menu-item>
+            <el-menu-item index="/practice">学生刷题</el-menu-item>
+            <el-menu-item v-if="authStore.isAdmin" index="/admin">管理后台</el-menu-item>
+          </el-menu>
+
+          <div class="user-area">
+            <template v-if="authStore.isLoggedIn">
+              <span class="user-name">{{ authStore.user.nickname || authStore.user.username }}</span>
+              <el-tag :type="authStore.isAdmin ? 'warning' : 'info'" size="small" effect="light">
+                {{ authStore.isAdmin ? '管理员' : '学生' }}
+              </el-tag>
+              <el-button link type="danger" size="small" @click="handleLogout">退出</el-button>
+            </template>
+            <el-button v-else type="primary" size="small" @click="router.push('/login')">
+              登录 / 注册
+            </el-button>
+          </div>
+        </div>
       </div>
     </header>
 
     <main class="app-main">
-      <!-- Vue Router 会把当前路径匹配的页面组件渲染到这里 -->
       <router-view />
     </main>
   </div>
@@ -59,6 +84,7 @@ const activePath = computed(() => route.path)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
 }
 
 .brand {
@@ -68,6 +94,7 @@ const activePath = computed(() => route.path)
   font-weight: 700;
   font-size: 16px;
   color: var(--er-primary);
+  white-space: nowrap;
 }
 
 .brand-badge {
@@ -83,9 +110,30 @@ const activePath = computed(() => route.path)
   letter-spacing: 0.5px;
 }
 
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .nav-menu {
   border-bottom: none;
   background: transparent;
+}
+
+.user-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--er-border);
+  white-space: nowrap;
+}
+
+.user-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--er-text);
 }
 
 .app-main {
