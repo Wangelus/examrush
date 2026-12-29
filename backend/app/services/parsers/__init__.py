@@ -10,11 +10,14 @@
 from .docx_parser import extract_docx_text
 from .pdf_parser import PdfExtractResult, extract_pdf_text
 from .rule_engine import ParsedQuestion, parse_questions_from_text
+from .skill_html_parser import SkillHtmlParsedItem, parse_skill_html
 
 __all__ = [
     "ParsedQuestion",
     "PdfExtractResult",
+    "SkillHtmlParsedItem",
     "extract_docx_text",
     "extract_pdf_text",
     "parse_questions_from_text",
+    "parse_skill_html",
 ]

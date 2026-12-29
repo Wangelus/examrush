@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
+import { downloadOfflineHtml } from '@/utils/download'
 
 const props = defineProps({
   subjects: { type: Array, required: true },
@@ -112,6 +113,15 @@ async function publishAllDrafts(row) {
           </el-button>
           <el-button link type="primary" size="small" @click="emit('open-import', row.id)">
             导入资料
+          </el-button>
+          <el-button
+            v-if="row.published_count > 0"
+            link
+            type="primary"
+            size="small"
+            @click="downloadOfflineHtml(row.id, row.name)"
+          >
+            导出离线包
           </el-button>
           <el-button
             v-if="row.draft_count > 0"

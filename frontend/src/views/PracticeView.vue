@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import http from '@/api/http'
+import { downloadOfflineHtml } from '@/utils/download'
 import PracticeWorkspace from '@/components/student/PracticeWorkspace.vue'
 import ExamWorkspace from '@/components/student/ExamWorkspace.vue'
 import WrongBookWorkspace from '@/components/student/WrongBookWorkspace.vue'
@@ -66,6 +67,14 @@ function handleTabChange(name) {
                   </el-button>
                   <el-button size="small" :disabled="s.published_count === 0" @click="enterExam(s.id)">
                     模拟考试
+                  </el-button>
+                  <el-button
+                    size="small"
+                    plain
+                    :disabled="s.published_count === 0"
+                    @click="downloadOfflineHtml(s.id, s.name)"
+                  >
+                    离线 HTML
                   </el-button>
                 </div>
               </div>

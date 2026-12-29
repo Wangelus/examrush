@@ -36,6 +36,7 @@ function handleLogout() {
           >
             <el-menu-item index="/">系统概览</el-menu-item>
             <el-menu-item index="/practice">刷题中心</el-menu-item>
+            <el-menu-item index="/stats">学习统计</el-menu-item>
             <el-menu-item v-if="authStore.isAdmin" index="/admin">管理后台</el-menu-item>
           </el-menu>
 

@@ -16,11 +16,11 @@ from ..database import get_db
 from ..models import ImportJob, Question, Subject, User
 from ..schemas import ImportJobOut, ImportResultOut, QuestionOut, TextImportRequest
 from ..security import require_admin
-from ..services.parsers import extract_docx_text, extract_pdf_text, parse_questions_from_text
+from ..services.parsers import extract_docx_text, extract_pdf_text, parse_questions_from_text, parse_skill_html
 
 router = APIRouter(prefix="/api/imports", tags=["资料导入"])
 
-ALLOWED_EXTENSIONS = {".docx", ".md", ".txt", ".pdf"}
+ALLOWED_EXTENSIONS = {".docx", ".md", ".txt", ".pdf", ".html"}
 MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024  # 单文件上限 15MB
 
 
@@ -136,6 +136,67 @@ async def upload_and_import(
 
     group_name = source_group.strip() or Path(filename).stem
     extra_msg = ""
+
+    # Skill / ExamRush 单文件 HTML 专属解析通道（安全无 eval）
+    if ext == ".html":
+        try:
+            html_text = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            html_text = raw_bytes.decode("gbk", errors="ignore")
+        try:
+            skill_items = parse_skill_html(html_text, fallback_source_group=group_name)
+        except Exception as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Skill HTML 解析失败：{exc}") from exc
+
+        job = ImportJob(
+            subject_id=subject.id,
+            user_id=admin.id,
+            filename=filename,
+            file_type="html",
+            method="skill_html",
+            status="done" if skill_items else "failed",
+            question_count=len(skill_items),
+            message=f"Skill HTML 安全解析器成功抽取 {len(skill_items)} 道题" if skill_items else "未从 HTML 中抽取到题目",
+        )
+        db.add(job)
+        db.flush()
+
+        created: list[Question] = []
+        status_value = "published" if auto_publish else "draft"
+        for item in skill_items:
+            pq = item.question
+            q = Question(
+                subject_id=subject.id,
+                import_job_id=job.id,
+                chapter=pq.chapter,
+                type=pq.type,
+                stem=pq.stem,
+                options=pq.options,
+                answer=pq.answer,
+                explanation=pq.explanation,
+                hint=pq.hint,
+                difficulty=item.difficulty,
+                source_group=pq.source_group,
+                source_badge=pq.source_badge,
+                origin=item.origin,
+                status=status_value,
+            )
+            db.add(q)
+            created.append(q)
+
+        db.commit()
+        db.refresh(job)
+        for q in created[:10]:
+            db.refresh(q)
+
+        job_out = ImportJobOut.model_validate(job)
+        job_out.subject_name = subject.name
+        return ImportResultOut(
+            job=job_out,
+            imported_count=len(created),
+            type_summary=dict(Counter(q.type for q in created)),
+            preview=[QuestionOut.model_validate(q) for q in created[:10]],
+        )
 
     try:
         if ext == ".docx":

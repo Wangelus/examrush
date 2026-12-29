@@ -173,12 +173,12 @@ async function submitTextImport() {
     </div>
 
     <el-tabs v-model="mode" type="border-card" class="mode-tabs">
-      <el-tab-pane label="上传文件（.docx / .md / .txt / .pdf）" name="file">
+      <el-tab-pane label="上传文件（.docx / .md / .txt / .pdf / Skill .html）" name="file">
         <el-upload
           drag
           :auto-upload="false"
           :limit="1"
-          accept=".docx,.md,.txt,.pdf"
+          accept=".docx,.md,.txt,.pdf,.html"
           :on-change="handleFileChange"
           :on-remove="handleFileRemove"
         >
@@ -186,7 +186,7 @@ async function submitTextImport() {
           <div class="el-upload__text">将复习资料拖到此处，或 <em>点击选择文件</em></div>
           <template #tip>
             <div class="el-upload__tip">
-              支持 Word（.docx，自动保留题目中的表格）、Markdown、纯文本与文字版 PDF（单文件 ≤ 15MB）；图片与扫描 PDF 将在第⑤阶段接入 AI 视觉识别。
+              支持 Word（.docx，自动保留题目中的表格）、Markdown、纯文本、文字版 PDF，以及你用 Skill 生成的单文件刷题网页（.html，安全抽取 QUESTIONS，零代码执行）。图片与扫描 PDF 请在「AI 出题与网关设置」中使用视觉识题。
             </div>
           </template>
         </el-upload>

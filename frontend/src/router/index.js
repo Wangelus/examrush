@@ -12,6 +12,7 @@ import HomeView from '@/views/HomeView.vue'
 import LoginView from '@/views/LoginView.vue'
 import AdminView from '@/views/AdminView.vue'
 import PracticeView from '@/views/PracticeView.vue'
+import StatsView from '@/views/StatsView.vue'
 
 const routes = [
   {
@@ -32,6 +33,15 @@ const routes = [
     component: PracticeView,
     meta: {
       title: '刷题中心',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/stats',
+    name: 'stats',
+    component: StatsView,
+    meta: {
+      title: '学习统计看板',
       requiresAuth: true,
     },
   },

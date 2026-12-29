@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
-from .routers import ai, auth, exams, imports, practice, questions, subjects, wrongbook
+from .routers import ai, auth, exams, export, imports, practice, questions, stats, subjects, wrongbook
 from .security import hash_password
 
 
@@ -43,7 +43,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title=settings.app_name, version="0.5.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.6.0", lifespan=lifespan)
 
 # 知识点：跨域（CORS）
 app.add_middleware(
@@ -63,6 +63,8 @@ app.include_router(practice.router)
 app.include_router(exams.router)
 app.include_router(wrongbook.router)
 app.include_router(ai.router)
+app.include_router(export.router)
+app.include_router(stats.router)
 
 
 @app.get("/api/health", tags=["系统"])
