@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from . import models
 from .config import settings
 from .database import Base, SessionLocal, engine, get_db
-from .routers import ai, auth, exams, export, imports, practice, questions, stats, subjects, wrongbook
+from .routers import ai, auth, community, exams, export, imports, practice, questions, stats, subjects, wrongbook
 from .security import hash_password
 
 
@@ -65,6 +65,7 @@ app.include_router(wrongbook.router)
 app.include_router(ai.router)
 app.include_router(export.router)
 app.include_router(stats.router)
+app.include_router(community.router)
 
 
 @app.get("/api/health", tags=["系统"])

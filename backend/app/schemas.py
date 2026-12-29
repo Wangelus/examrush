@@ -385,3 +385,37 @@ class AICallLogOut(BaseModel):
     created_at: datetime
 
 
+# ---------------- 社区 Markdown 资料、众审与比对 ----------------
+
+
+class MaterialTextCreate(BaseModel):
+    subject_id: int
+    title: str = Field(..., min_length=2, max_length=150)
+    semester: str = Field(default="2026-2027-1", max_length=30)
+    education_level: Literal["本科", "专科", "专升本", "通用"] = "本科"
+    major: str = Field(default="通用", max_length=60)
+    teacher_name: str = Field(default="", max_length=50)
+    class_name: str = Field(default="", max_length=50)
+    stage: str = Field(default="期末划重点", max_length=30)
+    content_md: str = Field(..., min_length=10)
+
+
+class MaterialVoteRequest(BaseModel):
+    value: Literal[-1, 0, 1]
+
+
+class MaterialCommentCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=1000)
+    parent_id: int | None = None
+    tag: Literal["general", "verified", "correction"] = "general"
+
+
+class MaterialCompareRequest(BaseModel):
+    material_a_id: int
+    material_b_id: int
+
+
+class MaterialExtractRequest(BaseModel):
+    auto_publish: bool = False
+
+

@@ -75,9 +75,18 @@ export function renderMarkdown(rawText) {
       continue
     }
 
-    // 3. 普通段落行
-    if (line.trim() === '') {
+    // 3. Markdown 标题 / 引用 / 列表 / 普通段落
+    const trimmed = line.trim()
+    if (trimmed === '') {
       out.push('<div class="md-gap"></div>')
+    } else if (/^#{1,4}\s+/.test(trimmed)) {
+      const level = Math.min(4, trimmed.match(/^(#+)/)[1].length)
+      const content = trimmed.replace(/^#+\s+/, '')
+      out.push(`<h${level + 1} class="md-h md-h${level}">${renderInline(escapeHtml(content))}</h${level + 1}>`)
+    } else if (trimmed.startsWith('> ')) {
+      out.push(`<blockquote class="md-quote">${renderInline(escapeHtml(trimmed.slice(2)))}</blockquote>`)
+    } else if (/^[-*+]\s+/.test(trimmed)) {
+      out.push(`<div class="md-li">• ${renderInline(escapeHtml(trimmed.replace(/^[-*+]\s+/, '')))}</div>`)
     } else {
       out.push(`<p class="md-p">${renderInline(escapeHtml(line))}</p>`)
     }

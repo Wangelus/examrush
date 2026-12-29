@@ -40,3 +40,25 @@ export async function downloadOfflineHtml(subjectId, subjectName) {
     ElMessage.error(msg)
   }
 }
+
+export async function downloadCommunityMd(materialId, title) {
+  const token = localStorage.getItem(TOKEN_KEY)
+  try {
+    const resp = await axios.get(`/api/community/materials/${materialId}/download-md`, {
+      responseType: 'blob',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      timeout: 30000,
+    })
+    const url = URL.createObjectURL(resp.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${title || `material-${materialId}`}.md`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+    ElMessage.success('已下载 Markdown 资料文件')
+  } catch {
+    ElMessage.error('下载 Markdown 失败')
+  }
+}

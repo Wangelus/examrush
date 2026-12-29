@@ -13,6 +13,7 @@ import LoginView from '@/views/LoginView.vue'
 import AdminView from '@/views/AdminView.vue'
 import PracticeView from '@/views/PracticeView.vue'
 import StatsView from '@/views/StatsView.vue'
+import CommunityView from '@/views/CommunityView.vue'
 
 const routes = [
   {
@@ -42,6 +43,15 @@ const routes = [
     component: StatsView,
     meta: {
       title: '学习统计看板',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/community',
+    name: 'community',
+    component: CommunityView,
+    meta: {
+      title: '社区资料与众审',
       requiresAuth: true,
     },
   },

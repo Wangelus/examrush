@@ -151,3 +151,76 @@ class AICallLog(TimestampMixin, Base):
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     success: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str] = mapped_column(Text, default="")
+
+
+class StudyMaterial(TimestampMixin, Base):
+    """社区共享复习资料（统一转存为 Markdown，按考纲域归档 + SHA-256 防冗余去重）。"""
+
+    __tablename__ = "study_material"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subject.id", ondelete="CASCADE"), index=True)
+    uploader_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"), index=True)
+
+    # 5 维考纲与来源元数据（解决同老师教本科/专科或不同专业导致试卷不同的问题）
+    semester: Mapped[str] = mapped_column(String(30), default="2026-2027-1", index=True)
+    education_level: Mapped[str] = mapped_column(String(20), default="本科", index=True)  # 本科 / 专科 / 专升本
+    major: Mapped[str] = mapped_column(String(60), default="通用", index=True)
+    teacher_name: Mapped[str] = mapped_column(String(50), default="", index=True)
+    class_name: Mapped[str] = mapped_column(String(50), default="")
+    stage: Mapped[str] = mapped_column(String(30), default="期末划重点")
+
+    title: Mapped[str] = mapped_column(String(150))
+    source_format: Mapped[str] = mapped_column(String(20), default="md")  # docx / md / txt / pdf / text
+    content_md: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64), index=True)  # SHA-256 标准化指纹
+
+    # 去重合并后的跨班/多同学印证记录列表
+    confirmations: Mapped[list] = mapped_column(JSON, default=list)
+
+    # 社区众审字段
+    upvotes: Mapped[int] = mapped_column(Integer, default=0)
+    downvotes: Mapped[int] = mapped_column(Integer, default=0)
+    review_status: Mapped[str] = mapped_column(String(20), default="reviewing", index=True)  # reviewing / verified / folded
+    extracted_job_id: Mapped[int | None] = mapped_column(ForeignKey("import_job.id", ondelete="SET NULL"))
+
+
+class MaterialVote(TimestampMixin, Base):
+    """社区资料点赞/点踩记录（每人每篇仅一票，防刷票）。"""
+
+    __tablename__ = "material_vote"
+    __table_args__ = (UniqueConstraint("material_id", "user_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("study_material.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), index=True)
+    value: Mapped[int] = mapped_column(Integer)  # +1 赞 / -1 踩
+
+
+class MaterialComment(TimestampMixin, Base):
+    """社区资料评论与楼中楼回复（支持标注审核意见：普通讨论 / 已核对 / 纠错建议）。"""
+
+    __tablename__ = "material_comment"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    material_id: Mapped[int] = mapped_column(ForeignKey("study_material.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("user.id", ondelete="SET NULL"))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("material_comment.id", ondelete="CASCADE"))
+    tag: Mapped[str] = mapped_column(String(20), default="general")  # general / verified / correction
+    content: Mapped[str] = mapped_column(Text)
+
+
+class QuestionMention(TimestampMixin, Base):
+    """题目跨班/跨资料提及频次关联表（零题干冗余，支撑分考纲域高频重要度计算）。"""
+
+    __tablename__ = "question_mention"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("question.id", ondelete="CASCADE"), index=True)
+    material_id: Mapped[int | None] = mapped_column(ForeignKey("study_material.id", ondelete="SET NULL"), index=True)
+    semester: Mapped[str] = mapped_column(String(30), default="2026-2027-1", index=True)
+    education_level: Mapped[str] = mapped_column(String(20), default="本科", index=True)
+    major: Mapped[str] = mapped_column(String(60), default="通用", index=True)
+    teacher_name: Mapped[str] = mapped_column(String(50), default="", index=True)
+    class_name: Mapped[str] = mapped_column(String(50), default="")
+    stage: Mapped[str] = mapped_column(String(30), default="期末划重点")
