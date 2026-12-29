@@ -3,17 +3,29 @@
 知识点：Model（ORM）和 Schema（Pydantic）为什么要分开？
 - Model 对应数据库表，包含 password_hash 等敏感字段；
 - Schema 负责"接口输入校验"和"接口输出过滤"：
-  1. 输入校验：比如用户名长度 3~30、密码至少 6 位，不合法 FastAPI 自动返回 422；
+  1. 输入校验：比如用户名长度 3~30、题型枚举限制，不合法 FastAPI 自动返回 422；
   2. 输出过滤：UserOut 里没有 password_hash，从根源上杜绝密码哈希被误发到前端。
 """
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+QuestionType = Literal["single", "multi", "judge", "blank", "subjective"]
+QuestionStatus = Literal["draft", "published"]
+
+
+# ---------------- 认证与用户 ----------------
+
 
 class RegisterRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=30, pattern=r"^[a-zA-Z0-9_]+$", description="仅支持字母、数字、下划线")
+    username: str = Field(
+        ...,
+        min_length=3,
+        max_length=30,
+        pattern=r"^[a-zA-Z0-9_]+$",
+        description="仅支持字母、数字、下划线",
+    )
     password: str = Field(..., min_length=6, max_length=64)
     nickname: str = Field(default="", max_length=50)
 
@@ -43,3 +55,132 @@ class TokenResponse(BaseModel):
 class UserAdminUpdate(BaseModel):
     role: Literal["student", "admin"] | None = None
     is_active: bool | None = None
+
+
+# ---------------- 题库（科目） ----------------
+
+
+class SubjectCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+    chapters: list[dict[str, str]] = Field(default_factory=list)
+
+
+class SubjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    chapters: list[dict[str, str]] | None = None
+
+
+class SubjectOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str
+    chapters: list[dict[str, Any]]
+    created_by: int | None
+    created_at: datetime
+    published_count: int = 0
+    draft_count: int = 0
+
+
+# ---------------- 题目 ----------------
+
+
+class QuestionCreate(BaseModel):
+    subject_id: int
+    chapter: str = Field(default="", max_length=50)
+    type: QuestionType
+    stem: str = Field(..., min_length=1)
+    options: list[str] = Field(default_factory=list)
+    answer: Any = None
+    explanation: str = ""
+    hint: str = ""
+    difficulty: int = Field(default=2, ge=1, le=3)
+    source_group: str = Field(default="", max_length=100)
+    source_badge: str = Field(default="", max_length=150)
+    origin: Literal["original", "ai_variant"] = "original"
+    status: QuestionStatus = "published"
+
+
+class QuestionUpdate(BaseModel):
+    subject_id: int | None = None
+    chapter: str | None = Field(default=None, max_length=50)
+    type: QuestionType | None = None
+    stem: str | None = Field(default=None, min_length=1)
+    options: list[str] | None = None
+    answer: Any = None
+    explanation: str | None = None
+    hint: str | None = None
+    difficulty: int | None = Field(default=None, ge=1, le=3)
+    source_group: str | None = Field(default=None, max_length=100)
+    source_badge: str | None = Field(default=None, max_length=150)
+    status: QuestionStatus | None = None
+
+
+class QuestionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject_id: int
+    import_job_id: int | None
+    chapter: str
+    type: str
+    stem: str
+    options: list[str]
+    answer: Any
+    explanation: str
+    hint: str
+    difficulty: int
+    source_group: str
+    source_badge: str
+    origin: str
+    status: str
+    created_at: datetime
+
+
+class QuestionPageOut(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    items: list[QuestionOut]
+
+
+class BatchQuestionAction(BaseModel):
+    ids: list[int] = Field(default_factory=list)
+    import_job_id: int | None = None
+    subject_id: int | None = None
+
+
+# ---------------- 资料导入 ----------------
+
+
+class TextImportRequest(BaseModel):
+    subject_id: int
+    source_group: str = Field(default="手动粘贴", max_length=100)
+    content: str = Field(..., min_length=1)
+    auto_publish: bool = False
+
+
+class ImportJobOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    subject_id: int
+    subject_name: str = ""
+    user_id: int | None
+    filename: str
+    file_type: str
+    method: str
+    status: str
+    question_count: int
+    message: str
+    created_at: datetime
+
+
+class ImportResultOut(BaseModel):
+    job: ImportJobOut
+    imported_count: int
+    type_summary: dict[str, int]
+    preview: list[QuestionOut]

@@ -3,18 +3,37 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import SubjectManager from '@/components/admin/SubjectManager.vue'
+import QuestionManager from '@/components/admin/QuestionManager.vue'
+import ImportCenter from '@/components/admin/ImportCenter.vue'
 
 const authStore = useAuthStore()
-const activeTab = ref('users')
+const activeTab = ref('subjects')
+
+const subjects = ref([])
+const loadingSubjects = ref(false)
+const questionFilter = ref({})
+const importSubjectId = ref(null)
+const questionManagerRef = ref()
+
 const users = ref([])
-const loading = ref(false)
+const loadingUsers = ref(false)
+
+async function loadSubjects() {
+  loadingSubjects.value = true
+  try {
+    subjects.value = await http.get('/subjects')
+  } finally {
+    loadingSubjects.value = false
+  }
+}
 
 async function loadUsers() {
-  loading.value = true
+  loadingUsers.value = true
   try {
     users.value = await http.get('/auth/users')
   } finally {
-    loading.value = false
+    loadingUsers.value = false
   }
 }
 
@@ -31,7 +50,30 @@ async function toggleActive(row) {
   ElMessage.success(`已${updated.is_active ? '启用' : '禁用'}账号 ${row.username}`)
 }
 
-onMounted(loadUsers)
+function openQuestions(filter) {
+  questionFilter.value = { ...filter, _t: Date.now() }
+  activeTab.value = 'questions'
+}
+
+function openImport(subjectId) {
+  importSubjectId.value = subjectId
+  activeTab.value = 'import'
+}
+
+function handleImported() {
+  loadSubjects()
+  questionManagerRef.value?.loadQuestions()
+}
+
+function handleReviewJob({ subjectId, importJobId }) {
+  questionFilter.value = { subjectId, importJobId, status: '', _t: Date.now() }
+  activeTab.value = 'questions'
+}
+
+onMounted(() => {
+  loadSubjects()
+  loadUsers()
+})
 </script>
 
 <template>
@@ -39,15 +81,43 @@ onMounted(loadUsers)
     <div class="page-head">
       <div>
         <h1>题库与系统管理后台</h1>
-        <p>仅管理员（<code>role = admin</code>）可访问，前后端双重权限校验。</p>
+        <p>管理科目题库、审核发布草稿题目、批量导入复习资料及维护用户角色。</p>
       </div>
-      <el-button @click="loadUsers" :loading="loading">刷新列表</el-button>
+      <el-button @click="loadSubjects" :loading="loadingSubjects">刷新数据</el-button>
     </div>
 
     <el-card shadow="never" class="admin-card">
       <el-tabs v-model="activeTab">
+        <el-tab-pane label="题库（科目）管理" name="subjects">
+          <SubjectManager
+            :subjects="subjects"
+            :loading="loadingSubjects"
+            @refresh="loadSubjects"
+            @open-questions="openQuestions"
+            @open-import="openImport"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane label="题目管理与审核" name="questions">
+          <QuestionManager
+            ref="questionManagerRef"
+            :subjects="subjects"
+            :initial-filter="questionFilter"
+            @changed="loadSubjects"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane label="多格式资料导入" name="import">
+          <ImportCenter
+            :subjects="subjects"
+            :default-subject-id="importSubjectId"
+            @imported="handleImported"
+            @review-job="handleReviewJob"
+          />
+        </el-tab-pane>
+
         <el-tab-pane label="用户与角色管理" name="users">
-          <el-table :data="users" v-loading="loading" stripe>
+          <el-table :data="users" v-loading="loadingUsers" stripe>
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column prop="username" label="用户名" min-width="130" />
             <el-table-column prop="nickname" label="昵称" min-width="120" />
@@ -84,10 +154,6 @@ onMounted(loadUsers)
               </template>
             </el-table-column>
           </el-table>
-        </el-tab-pane>
-
-        <el-tab-pane label="题库与资料导入（第③阶段）" name="subjects">
-          <el-empty description="第③阶段将在这里上线：科目管理、题目 CRUD、docx/md/PDF 规则导入与草稿审核" />
         </el-tab-pane>
       </el-tabs>
     </el-card>
