@@ -1,0 +1,34 @@
+# ===== 密钥与本地配置（绝不能上传）=====
+.env
+.env.*
+!.env.example
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ===== Node / 前端 =====
+node_modules/
+frontend/dist/
+*.log
+
+# ===== 运行时数据 =====
+# 开发数据库不入库；交作业的示例数据库由 seed.py 生成后单独打进 ZIP
+backend/data/*.db
+backend/uploads/
+backend/exports/
+
+# ===== 原始复习资料（体积大、可能有版权，不上传）=====
+materials/
+
+# ===== 系统/编辑器 =====
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
