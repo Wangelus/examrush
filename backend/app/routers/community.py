@@ -41,6 +41,39 @@ ALLOWED_EXTS = {".docx", ".md", ".txt", ".pdf"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
 
+def _resolve_or_create_subject(
+    db: Session,
+    user: User,
+    subject_id: int | None,
+    subject_name: str = "",
+) -> Subject:
+    """按已有 subject_id 查找，或根据用户输入的自定义科目名称自动复用/新建科目。"""
+    if subject_id is not None:
+        subj = db.get(Subject, subject_id)
+        if subj is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标科目不存在")
+        return subj
+
+    clean_name = subject_name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择已有科目或输入新科目名称")
+    if len(clean_name) > 100:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="科目名称不能超过 100 个字符")
+
+    existing = db.scalar(select(Subject).where(func.lower(Subject.name) == clean_name.lower()))
+    if existing is not None:
+        return existing
+
+    new_subj = Subject(
+        name=clean_name,
+        description=f"由 {user.nickname or user.username} 分享社区资料时自动创建",
+        created_by=user.id,
+    )
+    db.add(new_subj)
+    db.flush()
+    return new_subj
+
+
 def _serialize_material(
     m: StudyMaterial,
     subject_name: str,
@@ -350,7 +383,8 @@ def get_material_detail(
 
 @router.post("/materials/upload", status_code=status.HTTP_201_CREATED)
 async def upload_community_material(
-    subject_id: int = Form(...),
+    subject_id: int | None = Form(default=None),
+    subject_name: str = Form(default=""),
     title: str = Form(default=""),
     semester: str = Form(default="2026-2027-1"),
     education_level: str = Form(default="本科"),
@@ -362,10 +396,8 @@ async def upload_community_material(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """学生/管理员上传 .docx / .md / .txt / .pdf 资料 → 统一转为 Markdown 存库（带 SHA-256 防冗余）。"""
-    subject = db.get(Subject, subject_id)
-    if subject is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标科目不存在")
+    """学生/管理员上传 .docx / .md / .txt / .pdf 资料 → 统一转为 Markdown 存库（支持自定义新建科目 + SHA-256 防冗余）。"""
+    subject = _resolve_or_create_subject(db, current_user, subject_id, subject_name)
 
     if education_level not in ("本科", "专科", "专升本", "通用"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="培养层次不合法")
@@ -429,10 +461,8 @@ def create_community_material_text(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """直接粘贴 Markdown / 划重点文本分享到社区（带 SHA-256 防冗余）。"""
-    subject = db.get(Subject, payload.subject_id)
-    if subject is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标科目不存在")
+    """直接粘贴 Markdown / 划重点文本分享到社区（支持自定义新建科目 + SHA-256 防冗余）。"""
+    subject = _resolve_or_create_subject(db, current_user, payload.subject_id, payload.subject_name)
 
     return _save_or_dedup_material(
         db=db,

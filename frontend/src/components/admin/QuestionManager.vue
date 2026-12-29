@@ -283,7 +283,7 @@ defineExpose({ loadQuestions })
 <template>
   <div class="question-manager">
     <div class="filter-bar">
-      <el-select v-model="filters.subject_id" clearable placeholder="全部科目" style="width: 180px" @change="handleSearch">
+      <el-select v-model="filters.subject_id" filterable clearable placeholder="全部科目" style="width: 180px" @change="handleSearch">
         <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
       </el-select>
 
@@ -388,7 +388,7 @@ defineExpose({ loadQuestions })
         <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="所属科目" required>
-              <el-select v-model="form.subject_id" style="width: 100%">
+              <el-select v-model="form.subject_id" filterable style="width: 100%">
                 <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
               </el-select>
             </el-form-item>

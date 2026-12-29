@@ -231,8 +231,20 @@ def _get_or_create_user(db, username: str, password: str, nickname: str, role: s
     return u
 
 
+def _resolve_sqlite_path() -> Path:
+    url = settings.database_url
+    if url.startswith("sqlite:///"):
+        raw = url[len("sqlite:///") :]
+        p = Path(raw)
+        if not p.is_absolute():
+            p = BASE_DIR / p
+        return p
+    return BASE_DIR / "data" / "examrush.db"
+
+
 def seed(reset: bool = False) -> None:
-    db_path = BASE_DIR / "data" / "examrush.db"
+    db_path = _resolve_sqlite_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
     if reset and db_path.exists():
         engine.dispose()
         db_path.unlink()

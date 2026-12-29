@@ -155,7 +155,7 @@ function navPillClass(q, idx) {
 <template>
   <div class="practice-ws">
     <div class="filter-bar">
-      <el-select v-model="filters.subject_id" placeholder="选择科目" style="width: 190px" @change="loadQuestions">
+      <el-select v-model="filters.subject_id" filterable placeholder="选择科目" style="width: 190px" @change="loadQuestions">
         <el-option v-for="s in props.subjects" :key="s.id" :label="`${s.name} (${s.published_count})`" :value="s.id" />
       </el-select>
 

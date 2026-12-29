@@ -345,7 +345,7 @@ async function handleVisionImport() {
                 <el-row :gutter="10">
                   <el-col :span="14">
                     <el-form-item label="目标科目">
-                      <el-select v-model="genForm.subject_id" style="width: 100%">
+                      <el-select v-model="genForm.subject_id" filterable style="width: 100%">
                         <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
                       </el-select>
                     </el-form-item>
@@ -388,7 +388,7 @@ async function handleVisionImport() {
                 <el-row :gutter="10">
                   <el-col :span="12">
                     <el-form-item label="目标科目">
-                      <el-select v-model="visionForm.subject_id" style="width: 100%">
+                      <el-select v-model="visionForm.subject_id" filterable style="width: 100%">
                         <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
                       </el-select>
                     </el-form-item>

@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
           <div class="hf-head">
             <strong>🔥 分考纲域高频考点频率分布与必考榜</strong>
             <div class="hf-filters">
-              <el-select v-model="hfFilters.subject_id" clearable size="small" placeholder="全部科目" style="width: 150px" @change="loadHighFrequency">
+              <el-select v-model="hfFilters.subject_id" filterable clearable size="small" placeholder="全部科目" style="width: 150px" @change="loadHighFrequency">
                 <el-option v-for="s in subjects" :key="s.id" :label="s.name" :value="s.id" />
               </el-select>
               <el-select v-model="hfFilters.education_level" clearable size="small" placeholder="培养层次" style="width: 105px" @change="loadHighFrequency">

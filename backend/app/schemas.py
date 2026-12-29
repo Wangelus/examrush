@@ -395,7 +395,8 @@ class AICallLogOut(BaseModel):
 
 
 class MaterialTextCreate(BaseModel):
-    subject_id: int
+    subject_id: int | None = None
+    subject_name: str = Field(default="", max_length=100)
     title: str = Field(..., min_length=2, max_length=150)
     semester: str = Field(default="2026-2027-1", max_length=30)
     education_level: Literal["本科", "专科", "专升本", "通用"] = "本科"

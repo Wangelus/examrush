@@ -155,7 +155,7 @@ async function submitTextImport() {
     <div class="config-row">
       <el-form inline>
         <el-form-item label="目标科目" required>
-          <el-select v-model="form.subject_id" placeholder="选择科目" style="width: 210px">
+          <el-select v-model="form.subject_id" filterable placeholder="选择科目" style="width: 210px">
             <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
         </el-form-item>

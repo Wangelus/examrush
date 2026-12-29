@@ -213,7 +213,7 @@ defineExpose({
       </div>
 
       <div class="filter-bar">
-        <el-select v-model="filters.subject_id" clearable placeholder="全部科目" style="width: 190px" @change="loadWrongBook">
+        <el-select v-model="filters.subject_id" filterable clearable placeholder="全部科目" style="width: 190px" @change="loadWrongBook">
           <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
 

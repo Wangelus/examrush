@@ -30,12 +30,7 @@ Push-Location frontend
 npm run build | Out-Null
 Pop-Location
 
-Write-Host "[2/5] 重建干净演示数据库 (seed.py --reset)..." -ForegroundColor Cyan
-Push-Location backend
-.\.venv\Scripts\python seed.py --reset
-Pop-Location
-
-Write-Host "[3/5] 组装「老师验收版」目录（与开发原版隔离，排除 .env / ai_settings.json / .venv / node_modules / .git）..." -ForegroundColor Cyan
+Write-Host "[2/5] 组装「老师验收版」目录（与开发原版隔离，排除 .env / ai_settings.json / .venv / node_modules / .git）..." -ForegroundColor Cyan
 if (Test-Path $ResolvedDir) { Remove-Item $ResolvedDir -Recurse -Force }
 New-Item -ItemType Directory -Path $ResolvedDir -Force | Out-Null
 
@@ -54,7 +49,20 @@ foreach ($item in @("app", "requirements.txt", "seed.py", ".env.example")) {
 Get-ChildItem $BackendDest -Directory -Recurse -Filter "__pycache__" | Remove-Item -Recurse -Force
 $DataDest = Join-Path $BackendDest "data"
 New-Item -ItemType Directory -Path $DataDest -Force | Out-Null
-Copy-Item "backend\data\examrush.db" (Join-Path $DataDest "examrush.db")
+
+Write-Host "[3/5] 在交付目录生成全新干净演示数据库 (seed.py --reset)..." -ForegroundColor Cyan
+$TargetDbPath = Join-Path $DataDest "examrush.db"
+$TargetDbUrl = "sqlite:///" + ($TargetDbPath -replace '\\', '/')
+Push-Location backend
+$prevDbUrl = $env:DATABASE_URL
+$env:DATABASE_URL = $TargetDbUrl
+try {
+    .\.venv\Scripts\python seed.py --reset
+} finally {
+    if ($null -eq $prevDbUrl) { Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue }
+    else { $env:DATABASE_URL = $prevDbUrl }
+}
+Pop-Location
 
 # 网站前端（完整源码 + 预编译 dist，不含 node_modules）
 $FrontendDest = Join-Path $ResolvedDir "frontend"

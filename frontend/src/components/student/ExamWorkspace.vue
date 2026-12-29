@@ -192,7 +192,7 @@ function scrollToQuestion(qid) {
 
         <el-form label-width="96px" class="setup-form">
           <el-form-item label="选择科目">
-            <el-select v-model="config.subject_id" placeholder="选择科目" style="width: 260px">
+            <el-select v-model="config.subject_id" filterable placeholder="选择科目" style="width: 260px">
               <el-option v-for="s in props.subjects" :key="s.id" :label="`${s.name} (${s.published_count} 题)`" :value="s.id" />
             </el-select>
           </el-form-item>

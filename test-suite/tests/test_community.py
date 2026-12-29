@@ -217,3 +217,51 @@ B. 系统软件
     # 最终科目总题数应为 3（而非 4）
     subj = client.get(f"/api/subjects/{sid}").json()
     assert subj["published_count"] == 3
+
+
+def test_community_auto_create_and_reuse_subject(client):
+    """分享社区资料时输入不存在的新科目名应自动创建，再次输入同名科目应复用而非重复建表。"""
+    s1 = _reg_stu(client, "subj_create_stu1")
+
+    # 1. 粘贴文本模式：直接传 subject_name 新建科目
+    r1 = client.post(
+        "/api/community/materials/text",
+        headers=s1,
+        json={
+            "subject_name": "计算机网络",
+            "title": "计网期末重点整理（计科1班）",
+            "semester": "2026-2027-1",
+            "education_level": "本科",
+            "major": "计算机科学与技术",
+            "teacher_name": "李老师",
+            "class_name": "计科1班",
+            "stage": "期末划重点",
+            "content_md": "一、单选题\n1. TCP 协议位于 OSI 七层模型的哪一层？\nA. 网络层\nB. 传输层\n【答案】B",
+        },
+    )
+    assert r1.status_code == 201
+    created_sid = r1.json()["material"]["subject_id"]
+    assert r1.json()["material"]["subject_name"] == "计算机网络"
+
+    # 2. 上传文件模式：传同名 subject_name（含多余空格），应复用同一个 subject_id
+    r2 = client.post(
+        "/api/community/materials/upload",
+        headers=s1,
+        data={
+            "subject_name": "  计算机网络  ",
+            "title": "计网期中复习笔记",
+            "semester": "2026-2027-1",
+            "education_level": "本科",
+            "major": "计算机科学与技术",
+            "stage": "期中考试",
+        },
+        files={"file": ("net_notes.md", "# 计网复习\n\nUDP 是无连接、不可靠的传输层协议。".encode("utf-8"), "text/markdown")},
+    )
+    assert r2.status_code == 201
+    assert r2.json()["material"]["subject_id"] == created_sid
+
+    # 3. 验证科目列表中仅存在 1 个「计算机网络」
+    all_subjs = client.get("/api/subjects").json()
+    net_subjs = [s for s in all_subjs if s["name"] == "计算机网络"]
+    assert len(net_subjs) == 1
+    assert net_subjs[0]["id"] == created_sid

@@ -144,10 +144,15 @@ function handleFileChange(f) {
 }
 
 async function submitUpload() {
-  if (!uploadForm.subject_id) {
-    ElMessage.warning('请先选择所属科目')
+  const chosenSubject = uploadForm.subject_id
+  if (chosenSubject === null || chosenSubject === undefined || String(chosenSubject).trim() === '') {
+    ElMessage.warning('请选择已有科目，或输入新科目名称后回车')
     return
   }
+  // 支持模糊搜索选中已有科目（数字 ID）或输入新科目名称直接创建（字符串）
+  const isExistingId =
+    typeof chosenSubject === 'number' && subjects.value.some((s) => s.id === chosenSubject)
+
   uploading.value = true
   try {
     let res
@@ -157,7 +162,11 @@ async function submitUpload() {
         return
       }
       const fd = new FormData()
-      fd.append('subject_id', String(uploadForm.subject_id))
+      if (isExistingId) {
+        fd.append('subject_id', String(chosenSubject))
+      } else {
+        fd.append('subject_name', String(chosenSubject).trim())
+      }
       fd.append('title', uploadForm.title.trim())
       fd.append('semester', uploadForm.semester.trim())
       fd.append('education_level', uploadForm.education_level)
@@ -175,8 +184,7 @@ async function submitUpload() {
         ElMessage.warning('请填写标题和至少 10 个字的资料正文')
         return
       }
-      res = await http.post('/community/materials/text', {
-        subject_id: uploadForm.subject_id,
+      const payload = {
         title: uploadForm.title.trim(),
         semester: uploadForm.semester.trim(),
         education_level: uploadForm.education_level,
@@ -185,7 +193,13 @@ async function submitUpload() {
         class_name: uploadForm.class_name.trim(),
         stage: uploadForm.stage,
         content_md: uploadForm.content_md,
-      })
+      }
+      if (isExistingId) {
+        payload.subject_id = chosenSubject
+      } else {
+        payload.subject_name = String(chosenSubject).trim()
+      }
+      res = await http.post('/community/materials/text', payload)
     }
 
     if (res.deduplicated) {
@@ -197,6 +211,9 @@ async function submitUpload() {
     uploadForm.title = ''
     uploadForm.content_md = ''
     uploadFile.value = null
+    // 刷新科目列表（如果刚刚自动创建了新科目，立即出现在所有下拉框中）
+    await loadSubjects()
+    uploadForm.subject_id = res.material.subject_id
     loadMaterials()
     openDetail(res.material.id)
   } finally {
@@ -304,7 +321,7 @@ async function runCompare() {
 
     <el-card shadow="never" class="main-card">
       <div class="filter-bar">
-        <el-select v-model="filters.subject_id" clearable placeholder="全部科目" style="width: 165px" @change="loadMaterials">
+        <el-select v-model="filters.subject_id" filterable clearable placeholder="搜索/选择科目" style="width: 175px" @change="loadMaterials">
           <el-option v-for="s in subjects" :key="s.id" :label="s.name" :value="s.id" />
         </el-select>
         <el-select v-model="filters.education_level" clearable placeholder="培养层次" style="width: 110px" @change="loadMaterials">
@@ -396,8 +413,16 @@ async function runCompare() {
       <el-form label-position="top">
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="所属科目" required>
-              <el-select v-model="uploadForm.subject_id" style="width: 100%">
+            <el-form-item label="所属科目（支持搜索，无则直接输入新建）" required>
+              <el-select
+                v-model="uploadForm.subject_id"
+                filterable
+                allow-create
+                default-first-option
+                clearable
+                placeholder="输入关键词搜索，或直接填新科目名回车"
+                style="width: 100%"
+              >
                 <el-option v-for="s in subjects" :key="s.id" :label="s.name" :value="s.id" />
               </el-select>
             </el-form-item>
