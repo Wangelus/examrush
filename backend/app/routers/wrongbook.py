@@ -7,10 +7,104 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import Question, Subject, User, WrongBook
-from ..schemas import QuestionOut, WrongBookItemOut, WrongBookSummaryOut
-from ..security import get_current_user
+from ..schemas import (
+    GlobalWrongBookOut,
+    GlobalWrongQuestionOut,
+    PseudonymWrongDetailOut,
+    QuestionOut,
+    WrongBookItemOut,
+    WrongBookSummaryOut,
+)
+from ..security import get_current_user, require_admin
 
 router = APIRouter(prefix="/api/wrongbook", tags=["错题本与间隔复习"])
+
+
+def _pseudonym(user: User) -> str:
+    """将用户 ID 脱敏为伪号：学生 S002、管理员 A001，避免直接暴露真实姓名/学号。"""
+    prefix = "A" if user.role == "admin" else "S"
+    return f"{prefix}{user.id:03d}"
+
+
+@router.get("/all", response_model=GlobalWrongBookOut)
+def list_global_wrong_book(
+    subject_id: int | None = None,
+    include_admin: bool = False,
+    _: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """全站总错题库（仅管理员）：按题目聚合出错人数/总错次并做伪号脱敏，默认排除管理员自测数据。"""
+    stmt = (
+        select(WrongBook, Question, Subject.name, User)
+        .join(Question, Question.id == WrongBook.question_id)
+        .join(Subject, Subject.id == Question.subject_id)
+        .join(User, User.id == WrongBook.user_id)
+    )
+    if not include_admin:
+        stmt = stmt.where(User.role == "student")
+    if subject_id is not None:
+        stmt = stmt.where(Question.subject_id == subject_id)
+
+    rows = db.execute(stmt).all()
+
+    grouped: dict[int, dict] = {}
+    affected_user_ids: set[int] = set()
+    total_wrong_events = 0
+
+    for wb, q, subj_name, u in rows:
+        affected_user_ids.add(u.id)
+        total_wrong_events += wb.wrong_count
+
+        bucket = grouped.get(q.id)
+        if bucket is None:
+            bucket = {
+                "question": q,
+                "subject_name": subj_name,
+                "students": [],
+                "total_wrong_count": 0,
+                "active_user_count": 0,
+            }
+            grouped[q.id] = bucket
+
+        bucket["total_wrong_count"] += wb.wrong_count
+        if not wb.mastered:
+            bucket["active_user_count"] += 1
+        bucket["students"].append(
+            PseudonymWrongDetailOut(
+                code=_pseudonym(u),
+                role=u.role,
+                wrong_count=wb.wrong_count,
+                stage=wb.stage,
+                mastered=wb.mastered,
+            )
+        )
+
+    items: list[GlobalWrongQuestionOut] = []
+    for qid, b in grouped.items():
+        students_sorted = sorted(b["students"], key=lambda s: (-s.wrong_count, s.code))
+        items.append(
+            GlobalWrongQuestionOut(
+                question_id=qid,
+                subject_id=b["question"].subject_id,
+                subject_name=b["subject_name"],
+                wrong_user_count=len(students_sorted),
+                active_user_count=b["active_user_count"],
+                total_wrong_count=b["total_wrong_count"],
+                question=QuestionOut.model_validate(b["question"]),
+                students=students_sorted,
+            )
+        )
+
+    # 按「累计出错人数 DESC → 总错次 DESC → 题号 ASC」排序，高频易错题置顶
+    items.sort(key=lambda x: (-x.wrong_user_count, -x.total_wrong_count, x.question_id))
+
+    return GlobalWrongBookOut(
+        total_questions=len(items),
+        total_wrong_events=total_wrong_events,
+        affected_users=len(affected_user_ids),
+        include_admin=include_admin,
+        items=items,
+    )
 
 
 @router.get("", response_model=WrongBookSummaryOut)

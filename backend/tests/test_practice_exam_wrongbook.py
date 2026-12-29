@@ -177,3 +177,54 @@ def test_exam_flow_and_subjective_self_eval(client):
     ).json()
     assert after_eval["score"] == 80.0
     assert after_eval["pending_self_eval_count"] == 0
+
+
+def test_wrongbook_all_admin_aggregation_and_pseudonymization(client):
+    admin_h = _login_admin(client)
+    stu1_h = _register_student(client, "stu_alice_secret")
+    stu2_h = _register_student(client, "stu_bob_secret")
+    sid, qids = _seed_subject_with_5_types(client, admin_h)
+
+    # 1. 普通学生直接调 /api/wrongbook/all 必须被 403 拦截
+    assert client.get("/api/wrongbook/all", headers=stu1_h).status_code == 403
+
+    # 2. 构造错题数据：
+    # - 管理员自己测错 single（默认应被排除）
+    client.post("/api/practice/check", headers=admin_h, json={"question_id": qids["single"], "user_answer": "A"})
+    # - stu1 做错 single（1次）和 judge（1次）
+    client.post("/api/practice/check", headers=stu1_h, json={"question_id": qids["single"], "user_answer": "A"})
+    client.post("/api/practice/check", headers=stu1_h, json={"question_id": qids["judge"], "user_answer": False})
+    # - stu2 做错 judge（2次）
+    client.post("/api/practice/check", headers=stu2_h, json={"question_id": qids["judge"], "user_answer": False})
+    client.post("/api/practice/check", headers=stu2_h, json={"question_id": qids["judge"], "user_answer": False})
+
+    # 3. 默认 include_admin=False：仅统计学生，judge 2人出错/3次 应排第一，single 1人出错 排第二
+    res_default = client.get("/api/wrongbook/all", headers=admin_h, params={"subject_id": sid})
+    assert res_default.status_code == 200
+    body = res_default.json()
+    assert body["include_admin"] is False
+    assert body["total_questions"] == 2
+    assert body["affected_users"] == 2
+    assert body["items"][0]["question_id"] == qids["judge"]
+    assert body["items"][0]["wrong_user_count"] == 2
+    assert body["items"][0]["total_wrong_count"] == 3
+    assert body["items"][1]["question_id"] == qids["single"]
+    assert body["items"][1]["wrong_user_count"] == 1
+
+    # 脱敏校验：响应文本中绝不能出现真实用户名，全部为 S00x 伪号
+    raw_dump = str(body)
+    assert "stu_alice_secret" not in raw_dump
+    assert "stu_bob_secret" not in raw_dump
+    assert all(s["code"].startswith("S") for s in body["items"][0]["students"])
+
+    # 4. 勾选 include_admin=True 后：管理员测试错题并入统计（A001），single 变为 2 人出错
+    res_with_admin = client.get(
+        "/api/wrongbook/all",
+        headers=admin_h,
+        params={"subject_id": sid, "include_admin": True},
+    ).json()
+    assert res_with_admin["affected_users"] == 3
+    single_item = next(i for i in res_with_admin["items"] if i["question_id"] == qids["single"])
+    assert single_item["wrong_user_count"] == 2
+    assert any(s["code"].startswith("A") for s in single_item["students"])
+

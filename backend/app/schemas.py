@@ -301,6 +301,35 @@ class WrongBookSummaryOut(BaseModel):
     items: list[WrongBookItemOut]
 
 
+class PseudonymWrongDetailOut(BaseModel):
+    """脱敏后的单名用户错题记录（不含真实用户名/昵称，保护隐私）。"""
+
+    code: str  # 如 S002（学生）/ A001（管理员）
+    role: str
+    wrong_count: int
+    stage: int
+    mastered: bool
+
+
+class GlobalWrongQuestionOut(BaseModel):
+    question_id: int
+    subject_id: int
+    subject_name: str
+    wrong_user_count: int
+    active_user_count: int
+    total_wrong_count: int
+    question: QuestionOut
+    students: list[PseudonymWrongDetailOut]
+
+
+class GlobalWrongBookOut(BaseModel):
+    total_questions: int
+    total_wrong_events: int
+    affected_users: int
+    include_admin: bool
+    items: list[GlobalWrongQuestionOut]
+
+
 # ---------------- AI 网关与出题 ----------------
 
 

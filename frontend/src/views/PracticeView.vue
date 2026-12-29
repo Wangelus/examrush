@@ -43,7 +43,7 @@ function handleTabChange(name) {
   <div class="student-page">
     <div class="page-head">
       <div>
-        <h1>学生刷题中心</h1>
+        <h1>刷题中心</h1>
         <p>逐题即时纠错练习、倒计时模拟考试，与艾宾浩斯遗忘曲线错题闭环。</p>
       </div>
       <el-button @click="loadSubjects" :loading="loadingSubjects">刷新题库</el-button>

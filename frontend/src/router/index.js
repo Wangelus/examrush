@@ -31,7 +31,7 @@ const routes = [
     name: 'practice',
     component: PracticeView,
     meta: {
-      title: '学生刷题中心',
+      title: '刷题中心',
       requiresAuth: true,
     },
   },
