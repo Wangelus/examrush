@@ -1,0 +1,116 @@
+{
+  "version": "2026.12.1",
+  "updated_at": "2026-12-29",
+  "providers": [
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "protocol": "openai_compat",
+      "base_url": "https://api.deepseek.com/v1",
+      "key_prefixes": ["sk-"],
+      "priority": 1,
+      "preferred_text_models": ["deepseek-chat", "deepseek-v4", "deepseek-v3", "deepseek-reasoner"],
+      "preferred_vision_models": ["deepseek-v4.1-flash", "deepseek-flash", "deepseek-vl"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "dashscope",
+      "name": "通义千问 (DashScope)",
+      "protocol": "openai_compat",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "key_prefixes": ["sk-"],
+      "priority": 2,
+      "preferred_text_models": ["qwen-plus", "qwen-max", "qwen-turbo"],
+      "preferred_vision_models": ["qwen-vl-max", "qwen-vl-plus", "qwen2.5-vl"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "siliconflow",
+      "name": "硅基流动 (SiliconFlow)",
+      "protocol": "openai_compat",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "key_prefixes": ["sk-"],
+      "priority": 3,
+      "preferred_text_models": ["deepseek-ai/DeepSeek-V3", "Qwen/Qwen2.5-72B-Instruct"],
+      "preferred_vision_models": ["Qwen/Qwen2.5-VL-72B-Instruct", "Pro/Qwen/Qwen2-VL"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "moonshot",
+      "name": "月之暗面 (Kimi)",
+      "protocol": "openai_compat",
+      "base_url": "https://api.moonshot.cn/v1",
+      "key_prefixes": ["sk-"],
+      "priority": 4,
+      "preferred_text_models": ["moonshot-v1-8k", "kimi-k2"],
+      "preferred_vision_models": ["moonshot-v1-8k-vision-preview"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "zhipu",
+      "name": "智谱清言 (GLM)",
+      "protocol": "openai_compat",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "key_prefixes": [],
+      "priority": 5,
+      "preferred_text_models": ["glm-4-plus", "glm-4-flash"],
+      "preferred_vision_models": ["glm-4v-plus", "glm-4v-flash", "glm-4v"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "protocol": "openai_compat",
+      "base_url": "https://openrouter.ai/api/v1",
+      "key_prefixes": ["sk-or-"],
+      "priority": 6,
+      "preferred_text_models": ["deepseek/deepseek-chat", "openai/gpt-4o-mini"],
+      "preferred_vision_models": ["google/gemini-2.0-flash-001", "openai/gpt-4o-mini"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "protocol": "openai_compat",
+      "base_url": "https://api.openai.com/v1",
+      "key_prefixes": ["sk-proj-", "sk-"],
+      "priority": 7,
+      "preferred_text_models": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
+      "preferred_vision_models": ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic (Claude)",
+      "protocol": "anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "key_prefixes": ["sk-ant-"],
+      "priority": 8,
+      "preferred_text_models": ["claude-3-5-sonnet", "claude-sonnet-4", "claude-3-5-haiku"],
+      "preferred_vision_models": ["claude-3-5-sonnet", "claude-sonnet-4", "claude-3-5-haiku"],
+      "supports_json_mode": false
+    },
+    {
+      "id": "gemini",
+      "name": "Google Gemini",
+      "protocol": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "key_prefixes": ["AIza"],
+      "priority": 9,
+      "preferred_text_models": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
+      "preferred_vision_models": ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
+      "supports_json_mode": true
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama (本地模型)",
+      "protocol": "openai_compat",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "key_prefixes": ["ollama"],
+      "priority": 20,
+      "preferred_text_models": ["qwen2.5", "deepseek-r1", "llama3"],
+      "preferred_vision_models": ["llava", "qwen2.5vl"],
+      "supports_json_mode": true
+    }
+  ]
+}

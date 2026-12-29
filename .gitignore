@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+backend/data/ai_settings.json
+backend/data/providers_override.json
+backend/data/providers_backup.json
 
 # ===== Python =====
 __pycache__/

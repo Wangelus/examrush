@@ -300,3 +300,59 @@ class WrongBookSummaryOut(BaseModel):
     mastered_count: int
     items: list[WrongBookItemOut]
 
+
+# ---------------- AI 网关与出题 ----------------
+
+
+class AIProbeRequest(BaseModel):
+    api_key: str = Field(..., min_length=1)
+    base_url: str = ""
+    provider_id: str = ""
+
+
+class AIConfigUpdateRequest(BaseModel):
+    mock_mode: bool | None = None
+    api_key: str | None = None  # None=保持不变，""=清空
+    base_url: str | None = None
+    provider_id: str | None = None
+    provider_name: str | None = None
+    protocol: Literal["openai_compat", "anthropic", "gemini", "mock"] | None = None
+    text_model: str | None = None
+    vision_model: str | None = None
+    supports_json_mode: bool | None = None
+    vision_api_key: str | None = None
+    vision_base_url: str | None = None
+    daily_limit_per_user: int | None = Field(default=None, ge=1, le=500)
+    registry_update_url: str | None = None
+
+
+class AIRegistryUpdateRequest(BaseModel):
+    url: str = Field(..., min_length=8)
+    allow_untrusted_domains: bool = False
+
+
+class AIGenerateRequest(BaseModel):
+    subject_id: int
+    material_text: str = Field(..., min_length=10, max_length=15000)
+    count: int = Field(default=5, ge=1, le=15)
+    types: list[QuestionType] = Field(default_factory=list)
+    source_group: str = Field(default="AI 变式出题", max_length=100)
+    auto_publish: bool = False
+
+
+class AICallLogOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int | None
+    username: str = ""
+    action: str
+    provider: str
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    success: bool
+    error: str
+    created_at: datetime
+
+
