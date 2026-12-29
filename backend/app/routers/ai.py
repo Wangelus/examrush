@@ -1,10 +1,10 @@
-"""AI 网关配置、多厂商自动识别、注册表安全更新、变式出题与视觉识题路由（/api/ai）。"""
+"""AI 网关配置（BYOK 个人自备密钥 / 学生自费 Token 模式）、多厂商自动识别、注册表安全更新、变式出题与视觉识题路由（/api/ai）。"""
 from collections import Counter
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 import pymupdf
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -46,15 +46,48 @@ MAX_VISION_FILE_BYTES = 15 * 1024 * 1024
 MAX_PDF_VISION_PAGES = 5
 
 
+def _resolve_or_create_subject(
+    db: Session,
+    user: User,
+    subject_id: int | None,
+    subject_name: str = "",
+) -> Subject:
+    """按已有 subject_id 查找，或根据用户输入的自定义科目名称自动复用/新建科目。"""
+    if subject_id is not None:
+        subj = db.get(Subject, subject_id)
+        if subj is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标科目不存在")
+        return subj
+
+    clean_name = subject_name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请选择已有科目或输入新科目名称")
+    if len(clean_name) > 100:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="科目名称不能超过 100 个字符")
+
+    existing = db.scalar(select(Subject).where(func.lower(Subject.name) == clean_name.lower()))
+    if existing is not None:
+        return existing
+
+    new_subj = Subject(
+        name=clean_name,
+        description=f"由 {user.nickname or user.username} 使用 AI 刷题助手时自动创建",
+        created_by=user.id,
+    )
+    db.add(new_subj)
+    db.flush()
+    return new_subj
+
+
 @router.get("/status")
 def ai_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """获取 AI 网关当前状态（仅返回掩码 Key、能力徽章、当前模型与剩余配额）。"""
-    return get_ai_status(db, current_user.id)
+    """获取当前登录用户自己的 BYOK AI 网关状态（仅返回个人掩码 Key、能力徽章、模型与剩余配额）。"""
+    return get_ai_status(db, current_user.id, is_admin=current_user.role == "admin")
 
 
 @router.post("/config/probe")
-def probe_ai_key(payload: AIProbeRequest, _: User = Depends(require_admin)):
-    """管理员粘贴 Key 后调用只读 /models 接口自动识别厂商并拉取最新模型列表。"""
+def probe_ai_key(payload: AIProbeRequest, _: User = Depends(get_current_user)):
+    """用户粘贴个人 API Key 后调用只读 /models 接口自动识别厂商并拉取最新模型列表。"""
     res = probe_provider(payload.api_key, base_url=payload.base_url, provider_id=payload.provider_id)
     return {
         "ok": res.ok,
@@ -78,12 +111,17 @@ def probe_ai_key(payload: AIProbeRequest, _: User = Depends(require_admin)):
 @router.put("/config")
 def update_ai_config(
     payload: AIConfigUpdateRequest,
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """保存 AI 网关运行配置（Key 仅保存在服务端受忽略文件中，不返回明文）。"""
-    cfg = load_ai_config()
+    """保存当前用户自己的 BYOK AI 网关配置（严格按用户 ID 独立存储，学生自费 Token，绝不串用或返回明文）。"""
+    is_admin = current_user.role == "admin"
+    cfg = load_ai_config(user_id=current_user.id, allow_env_fallback=is_admin)
     updates = payload.model_dump(exclude_unset=True)
+
+    # 非管理员不可修改全局注册表更新地址
+    if not is_admin:
+        updates.pop("registry_update_url", None)
 
     for field_name, val in updates.items():
         if val is None:
@@ -110,32 +148,33 @@ def update_ai_config(
             cfg.supports_vision = bool(cfg.vision_model)
 
     if cfg.mock_mode:
-        cfg = refresh_models_for_config(cfg, force=True)
+        cfg = refresh_models_for_config(cfg, force=True, user_id=current_user.id)
 
-    save_ai_config(cfg)
-    return get_ai_status(db, admin.id)
+    save_ai_config(cfg, user_id=current_user.id)
+    return get_ai_status(db, current_user.id, is_admin=is_admin)
 
 
 @router.post("/models/refresh")
-def refresh_ai_models(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """强制向厂商 /models 接口重新拉取最新可用模型列表。"""
-    cfg = load_ai_config()
+def refresh_ai_models(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """强制向厂商 /models 接口重新拉取当前用户 Key 的最新可用模型列表。"""
+    is_admin = current_user.role == "admin"
+    cfg = load_ai_config(user_id=current_user.id, allow_env_fallback=is_admin)
     if not cfg.mock_mode and not cfg.api_key:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先配置 API Key 或开启 Mock 模式")
-    cfg = refresh_models_for_config(cfg, force=True)
-    save_ai_config(cfg)
-    return get_ai_status(db, admin.id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请先配置个人 API Key 或开启 Mock 模式")
+    cfg = refresh_models_for_config(cfg, force=True, user_id=current_user.id)
+    save_ai_config(cfg, user_id=current_user.id)
+    return get_ai_status(db, current_user.id, is_admin=is_admin)
 
 
 @router.get("/registry")
-def get_provider_registry(_: User = Depends(require_admin)):
+def get_provider_registry(_: User = Depends(get_current_user)):
     """查看当前生效的厂商注册表（版本与支持厂商列表）。"""
     return load_registry().model_dump()
 
 
 @router.post("/registry/update")
 def update_provider_registry(payload: AIRegistryUpdateRequest, _: User = Depends(require_admin)):
-    """从远程 HTTPS 地址更新厂商注册表（内置白名单与结构校验）。"""
+    """从远程 HTTPS 地址更新全局厂商注册表（仅管理员可操作，内置白名单与结构校验）。"""
     try:
         return fetch_and_update_registry(payload.url, allow_untrusted_domains=payload.allow_untrusted_domains)
     except Exception as exc:
@@ -144,19 +183,22 @@ def update_provider_registry(payload: AIRegistryUpdateRequest, _: User = Depends
 
 @router.post("/registry/rollback")
 def rollback_provider_registry(_: User = Depends(require_admin)):
-    """一键回滚厂商注册表到上一版本或内置默认版。"""
+    """一键回滚全局厂商注册表到上一版本或内置默认版（仅管理员可操作）。"""
     return rollback_registry()
 
 
 @router.get("/logs", response_model=list[AICallLogOut])
-def list_ai_logs(_: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """查看最近 50 条 AI 调用审计日志。"""
-    rows = db.execute(
+def list_ai_logs(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """查看最近 50 条 AI 调用审计日志（普通学生仅见本人自费账单，管理员可见全站审计日志）。"""
+    stmt = (
         select(AICallLog, User.username)
         .outerjoin(User, User.id == AICallLog.user_id)
         .order_by(AICallLog.id.desc())
         .limit(50)
-    ).all()
+    )
+    if current_user.role != "admin":
+        stmt = stmt.where(AICallLog.user_id == current_user.id)
+    rows = db.execute(stmt).all()
     out: list[AICallLogOut] = []
     for log, uname in rows:
         item = AICallLogOut.model_validate(log)
@@ -238,21 +280,21 @@ def _persist_ai_drafts(
 @router.post("/generate", response_model=ImportResultOut)
 def ai_generate_questions(
     payload: AIGenerateRequest,
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """根据粘贴的教材笔记或知识点，调用 AI 网关生成结构化变式题（默认存草稿审核）。"""
-    subject = db.get(Subject, payload.subject_id)
-    if subject is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标题库不存在")
+    """使用当前用户自备 API Key（BYOK）根据粘贴的教材笔记生成结构化变式题（学生产出强制存草稿，并可即时自测/导出）。"""
+    subject = _resolve_or_create_subject(db, current_user, payload.subject_id, payload.subject_name)
+    is_admin = current_user.role == "admin"
 
     try:
         drafts, meta = generate_questions_via_ai(
             db=db,
-            user_id=admin.id,
+            user_id=current_user.id,
             material_text=payload.material_text,
             count=payload.count,
             types=list(payload.types),
+            is_admin=is_admin,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -260,12 +302,12 @@ def ai_generate_questions(
     return _persist_ai_drafts(
         db=db,
         subject=subject,
-        admin=admin,
+        admin=current_user,
         filename=f"{payload.source_group or 'AI出题'}.txt",
         file_type="text",
         method="ai_text",
         source_group=payload.source_group.strip() or "AI 变式出题",
-        auto_publish=payload.auto_publish,
+        auto_publish=payload.auto_publish and is_admin,
         drafts=drafts,
         meta=meta,
         origin="ai_variant",
@@ -274,20 +316,20 @@ def ai_generate_questions(
 
 @router.post("/vision-import", response_model=ImportResultOut)
 async def ai_vision_import(
-    subject_id: int = Form(...),
+    subject_id: int | None = Form(default=None),
+    subject_name: str = Form(default=""),
     source_group: str = Form(default=""),
     extra_note: str = Form(default=""),
     page_start: int = Form(default=1),
     page_end: int = Form(default=2),
     auto_publish: bool = Form(default=False),
     file: UploadFile = File(...),
-    admin: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """上传题目图片（.jpg/.png/.webp）或扫描版 PDF（按页码截取最多 5 页）进行 AI 视觉识题。"""
-    subject = db.get(Subject, subject_id)
-    if subject is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标题库不存在")
+    """使用当前用户自备 API Key 上传题目图片或扫描版 PDF 进行 AI 视觉识题（学生产出强制存草稿，支持即时导出）。"""
+    subject = _resolve_or_create_subject(db, current_user, subject_id, subject_name)
+    is_admin = current_user.role == "admin"
 
     filename = file.filename or "image.jpg"
     ext = Path(filename).suffix.lower()
@@ -327,9 +369,10 @@ async def ai_vision_import(
     try:
         drafts, meta = extract_questions_from_images_via_ai(
             db=db,
-            user_id=admin.id,
+            user_id=current_user.id,
             images=images,
             extra_note=extra_note,
+            is_admin=is_admin,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -338,12 +381,12 @@ async def ai_vision_import(
     return _persist_ai_drafts(
         db=db,
         subject=subject,
-        admin=admin,
+        admin=current_user,
         filename=filename,
         file_type="pdf" if ext == ".pdf" else "image",
         method="ai_vision",
         source_group=group_name,
-        auto_publish=auto_publish,
+        auto_publish=auto_publish and is_admin,
         drafts=drafts,
         meta=meta,
         origin="original",

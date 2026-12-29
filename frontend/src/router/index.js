@@ -14,6 +14,7 @@ import AdminView from '@/views/AdminView.vue'
 import PracticeView from '@/views/PracticeView.vue'
 import StatsView from '@/views/StatsView.vue'
 import CommunityView from '@/views/CommunityView.vue'
+import AIView from '@/views/AIView.vue'
 
 const routes = [
   {
@@ -52,6 +53,15 @@ const routes = [
     component: CommunityView,
     meta: {
       title: '社区资料与众审',
+      requiresAuth: true,
+    },
+  },
+  {
+    path: '/ai',
+    name: 'ai',
+    component: AIView,
+    meta: {
+      title: 'AI 刷题助手',
       requiresAuth: true,
     },
   },

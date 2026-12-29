@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 backend/data/ai_settings.json
+backend/data/user_ai_configs/
 backend/data/providers_override.json
 backend/data/providers_backup.json
 

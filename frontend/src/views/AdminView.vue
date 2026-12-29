@@ -6,7 +6,6 @@ import { useAuthStore } from '@/stores/auth'
 import SubjectManager from '@/components/admin/SubjectManager.vue'
 import QuestionManager from '@/components/admin/QuestionManager.vue'
 import ImportCenter from '@/components/admin/ImportCenter.vue'
-import AICenter from '@/components/admin/AICenter.vue'
 
 const authStore = useAuthStore()
 const activeTab = ref('subjects')
@@ -112,14 +111,6 @@ onMounted(() => {
           <ImportCenter
             :subjects="subjects"
             :default-subject-id="importSubjectId"
-            @imported="handleImported"
-            @review-job="handleReviewJob"
-          />
-        </el-tab-pane>
-
-        <el-tab-pane label="AI 出题与网关设置" name="ai">
-          <AICenter
-            :subjects="subjects"
             @imported="handleImported"
             @review-job="handleReviewJob"
           />

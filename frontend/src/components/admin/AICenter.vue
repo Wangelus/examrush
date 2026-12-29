@@ -3,6 +3,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { UploadFilled } from '@element-plus/icons-vue'
 import http from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
+import { downloadJobPack } from '@/utils/download'
+
+const authStore = useAuthStore()
 
 const props = defineProps({
   subjects: { type: Array, required: true },
@@ -236,19 +240,40 @@ function fillSampleMaterial() {
 }
 
 async function handleGenerate() {
-  if (!genForm.subject_id) {
-    ElMessage.warning('请先选择目标科目')
+  const chosenSubject = genForm.subject_id
+  if (chosenSubject === null || chosenSubject === undefined || String(chosenSubject).trim() === '') {
+    ElMessage.warning('请选择已有科目，或输入新科目名称后回车')
     return
   }
   if (genForm.material_text.trim().length < 10) {
     ElMessage.warning('请输入至少 10 个字的学习资料')
     return
   }
+  const isExistingId =
+    typeof chosenSubject === 'number' && props.subjects.some((s) => s.id === chosenSubject)
+  const payload = {
+    source_group: genForm.source_group,
+    count: genForm.count,
+    types: genForm.types,
+    material_text: genForm.material_text,
+    auto_publish: false,
+  }
+  if (isExistingId) {
+    payload.subject_id = chosenSubject
+  } else {
+    payload.subject_name = String(chosenSubject).trim()
+  }
+
   generating.value = true
   try {
-    const res = await http.post('/ai/generate', { ...genForm }, { timeout: 90000 })
+    const res = await http.post('/ai/generate', payload, { timeout: 90000 })
     lastResult.value = res
-    ElMessage.success(`AI 已生成 ${res.imported_count} 道题目（已存入草稿待审核）`)
+    genForm.subject_id = res.job.subject_id
+    ElMessage.success(
+      authStore.isAdmin
+        ? `AI 已生成 ${res.imported_count} 道题目（已存入草稿待审核）`
+        : `AI 已生成 ${res.imported_count} 道题目，可直接在线查看解析或导出离线刷题包`,
+    )
     loadStatus()
     loadLogs()
     emit('imported')
@@ -265,23 +290,31 @@ function handleVisionFileChange(f) {
 }
 
 async function handleVisionImport() {
-  if (!visionForm.subject_id) {
-    ElMessage.warning('请先选择目标科目')
+  const chosenSubject = visionForm.subject_id
+  if (chosenSubject === null || chosenSubject === undefined || String(chosenSubject).trim() === '') {
+    ElMessage.warning('请选择已有科目，或输入新科目名称后回车')
     return
   }
   if (!visionFile.value) {
     ElMessage.warning('请先选择图片或扫描版 PDF')
     return
   }
+  const isExistingId =
+    typeof chosenSubject === 'number' && props.subjects.some((s) => s.id === chosenSubject)
+
   visionLoading.value = true
   try {
     const fd = new FormData()
-    fd.append('subject_id', String(visionForm.subject_id))
+    if (isExistingId) {
+      fd.append('subject_id', String(chosenSubject))
+    } else {
+      fd.append('subject_name', String(chosenSubject).trim())
+    }
     fd.append('source_group', visionForm.source_group.trim())
     fd.append('extra_note', visionForm.extra_note.trim())
     fd.append('page_start', String(visionForm.page_start))
     fd.append('page_end', String(visionForm.page_end))
-    fd.append('auto_publish', String(visionForm.auto_publish))
+    fd.append('auto_publish', 'false')
     fd.append('file', visionFile.value)
 
     const res = await http.post('/ai/vision-import', fd, {
@@ -289,13 +322,22 @@ async function handleVisionImport() {
       timeout: 120000,
     })
     lastResult.value = res
-    ElMessage.success(`视觉识别完成：提取 ${res.imported_count} 道题目`)
+    visionForm.subject_id = res.job.subject_id
+    ElMessage.success(`视觉识别完成：提取 ${res.imported_count} 道题目，可立即查看或导出离线刷题包`)
     loadStatus()
     loadLogs()
     emit('imported')
   } finally {
     visionLoading.value = false
   }
+}
+
+function formatAnswerText(ans) {
+  if (Array.isArray(ans)) {
+    return ans.map((x) => (Array.isArray(x) ? x.join(' / ') : String(x))).join('，')
+  }
+  if (typeof ans === 'boolean') return ans ? '正确' : '错误'
+  return ans == null ? '—' : String(ans)
 }
 </script>
 
@@ -304,12 +346,13 @@ async function handleVisionImport() {
     <!-- 顶部状态与能力徽章条 -->
     <div v-if="statusInfo" class="status-banner" :class="`mode-${statusInfo.mode}`">
       <div class="status-left">
+        <el-tag type="primary" effect="plain">个人自备 Key · 自费 Token</el-tag>
         <el-tag v-if="statusInfo.mode === 'live'" type="success" effect="dark">在线模式</el-tag>
         <el-tag v-else-if="statusInfo.mode === 'mock'" type="warning" effect="dark">离线 Mock 演示</el-tag>
-        <el-tag v-else type="info">未配置 Key（自动降级）</el-tag>
+        <el-tag v-else type="info">未配置个人 Key</el-tag>
 
         <span class="provider-label">
-          厂商：<strong>{{ statusInfo.provider_name }}</strong>
+          当前通道：<strong>{{ statusInfo.provider_name }}</strong>
           <template v-if="statusInfo.masked_api_key">（{{ statusInfo.masked_api_key }}）</template>
         </span>
 
@@ -327,9 +370,12 @@ async function handleVisionImport() {
       </div>
 
       <div class="status-right">
-        <span class="quota-text">今日配额：{{ statusInfo.used_today }} / {{ statusInfo.daily_limit }}</span>
+        <span class="quota-text">今日个人限额：{{ statusInfo.used_today }} / {{ statusInfo.daily_limit }}</span>
+        <el-button v-if="statusInfo.mode === 'disabled'" type="primary" plain size="small" @click="subTab = 'config'">
+          去填我的 Key
+        </el-button>
         <el-button v-if="statusInfo.mode === 'disabled'" type="warning" size="small" @click="enableMockQuick">
-          一键开启 Mock 演示
+          一键开启 Mock 体验
         </el-button>
       </div>
     </div>
@@ -344,8 +390,16 @@ async function handleVisionImport() {
               <el-form label-position="top">
                 <el-row :gutter="10">
                   <el-col :span="14">
-                    <el-form-item label="目标科目">
-                      <el-select v-model="genForm.subject_id" filterable style="width: 100%">
+                    <el-form-item label="目标科目（可搜可新建）">
+                      <el-select
+                        v-model="genForm.subject_id"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="搜索或填新科目名回车"
+                        style="width: 100%"
+                      >
                         <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
                       </el-select>
                     </el-form-item>
@@ -373,7 +427,7 @@ async function handleVisionImport() {
                     :disabled="!statusInfo?.capabilities?.text"
                     @click="handleGenerate"
                   >
-                    AI 生成变式题（存草稿）
+                    AI 生成变式题
                   </el-button>
                   <el-button @click="fillSampleMaterial">填入示例笔记</el-button>
                 </div>
@@ -387,8 +441,16 @@ async function handleVisionImport() {
               <el-form label-position="top">
                 <el-row :gutter="10">
                   <el-col :span="12">
-                    <el-form-item label="目标科目">
-                      <el-select v-model="visionForm.subject_id" filterable style="width: 100%">
+                    <el-form-item label="目标科目（可搜可新建）">
+                      <el-select
+                        v-model="visionForm.subject_id"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="搜索或填新科目名回车"
+                        style="width: 100%"
+                      >
                         <el-option v-for="s in props.subjects" :key="s.id" :label="s.name" :value="s.id" />
                       </el-select>
                     </el-form-item>
@@ -426,7 +488,7 @@ async function handleVisionImport() {
                     :disabled="!statusInfo?.capabilities?.vision"
                     @click="handleVisionImport"
                   >
-                    AI 看图抽题（存草稿）
+                    AI 看图抽题
                   </el-button>
                 </div>
               </el-form>
@@ -440,50 +502,85 @@ async function handleVisionImport() {
               <span>
                 本次 AI 产出 <strong>{{ lastResult.imported_count }}</strong> 题（{{ lastResult.job.message }}）
               </span>
-              <el-button
-                v-if="lastResult.imported_count > 0"
-                type="primary"
-                size="small"
-                @click="emit('review-job', { subjectId: lastResult.job.subject_id, importJobId: lastResult.job.id })"
-              >
-                去审核并发布这些草稿
-              </el-button>
+              <div class="result-actions">
+                <el-button
+                  v-if="lastResult.imported_count > 0"
+                  type="success"
+                  size="small"
+                  @click="downloadJobPack(lastResult.job.id, 'html', `${lastResult.job.subject_name || 'AI'}-刷题包`)"
+                >
+                  导出离线刷题 HTML
+                </el-button>
+                <el-button
+                  v-if="lastResult.imported_count > 0"
+                  size="small"
+                  @click="downloadJobPack(lastResult.job.id, 'md', `${lastResult.job.subject_name || 'AI'}-笔记`)"
+                >
+                  导出 Markdown
+                </el-button>
+                <el-button
+                  v-if="authStore.isAdmin && lastResult.imported_count > 0"
+                  type="primary"
+                  size="small"
+                  @click="emit('review-job', { subjectId: lastResult.job.subject_id, importJobId: lastResult.job.id })"
+                >
+                  去审核并发布草稿
+                </el-button>
+              </div>
             </div>
           </template>
           <el-table :data="lastResult.preview" size="small" stripe>
+            <el-table-column type="expand">
+              <template #default="{ row }">
+                <div class="expand-qa">
+                  <div v-if="row.options?.length" class="expand-opts">
+                    <div v-for="(opt, i) in row.options" :key="i">{{ opt }}</div>
+                  </div>
+                  <div><strong>参考答案：</strong>{{ formatAnswerText(row.answer) }}</div>
+                  <div v-if="row.explanation"><strong>解析：</strong>{{ row.explanation }}</div>
+                </div>
+              </template>
+            </el-table-column>
             <el-table-column label="题型" width="90">
               <template #default="{ row }">{{ TYPE_LABELS[row.type] || row.type }}</template>
             </el-table-column>
-            <el-table-column prop="stem" label="题干预览" show-overflow-tooltip />
+            <el-table-column prop="stem" label="题干预览（点左侧箭头展开答案与解析）" show-overflow-tooltip />
             <el-table-column prop="explanation" label="解析预览" show-overflow-tooltip />
           </el-table>
         </el-card>
       </el-tab-pane>
 
-      <!-- 子页 2：多厂商网关自动识别与注册表更新 -->
-      <el-tab-pane label="网关设置 · 自动匹配与热更新" name="config">
+      <!-- 子页 2：个人 BYOK API Key 设置 -->
+      <el-tab-pane label="我的 API Key 设置（自费 Token）" name="config">
+        <el-alert
+          type="info"
+          show-icon
+          :closable="false"
+          style="margin-bottom: 14px"
+          title="BYOK 个人自费模式：API Key 按登录账号独立隔离保存在后端，仅由你本人调用并计费，其他同学与管理员均无法读取或消耗你的额度。"
+        />
         <el-form label-width="135px" class="cfg-form">
           <el-form-item label="离线 Mock 演示">
-            <el-switch v-model="cfgForm.mock_mode" active-text="开启（免 Key 演示/测试）" inactive-text="关闭（走真实 API）" />
+            <el-switch v-model="cfgForm.mock_mode" active-text="开启（免 Key 演示/测试）" inactive-text="关闭（走个人真实 API）" />
           </el-form-item>
 
-          <el-form-item label="主 API Key">
+          <el-form-item label="我的主 API Key">
             <div class="inline-row">
               <el-input
                 v-model="cfgForm.api_key"
                 type="password"
                 show-password
-                :placeholder="statusInfo?.masked_api_key ? `已保存 ${statusInfo.masked_api_key}，留空保持不变` : '粘贴 DeepSeek / 通义 / Claude / Gemini 等 Key'"
+                :placeholder="statusInfo?.masked_api_key ? `已保存 ${statusInfo.masked_api_key}，留空保持不变` : '粘贴你自己的 DeepSeek / 通义 / Claude / Gemini 等 Key'"
                 style="max-width: 380px"
               />
               <el-button type="primary" plain :loading="probing" @click="handleProbeKey">
                 自动识别厂商并拉取模型
               </el-button>
               <el-button v-if="statusInfo?.masked_api_key" type="danger" link @click="handleClearKey">
-                清除 Key
+                清除我的 Key
               </el-button>
             </div>
-            <div class="hint-text">Key 仅保存在服务端受保护文件中，前端无法读取明文；自动探测优先匹配 DeepSeek。</div>
+            <div class="hint-text">密钥仅保存在你个人专属的服务端隔离配置文件中，前端永远只显示脱敏掩码；自动探测优先匹配 DeepSeek。</div>
           </el-form-item>
 
           <el-form-item label="Base URL（可选）">
@@ -515,50 +612,54 @@ async function handleVisionImport() {
             />
           </el-form-item>
 
-          <el-form-item label="每人每日配额">
+          <el-form-item label="个人每日限额">
             <el-input-number v-model="cfgForm.daily_limit_per_user" :min="1" :max="500" />
-            <span class="hint-inline">次 / 天（防止额度被刷爆）</span>
+            <span class="hint-inline">次 / 天（防止误操作刷爆个人账单）</span>
           </el-form-item>
 
           <el-form-item>
-            <el-button type="primary" :loading="savingCfg" @click="handleSaveConfig">保存网关配置</el-button>
+            <el-button type="primary" :loading="savingCfg" @click="handleSaveConfig">保存我的网关配置</el-button>
           </el-form-item>
         </el-form>
 
-        <el-divider />
-
-        <div class="registry-box">
-          <div class="reg-head">
-            <h3>厂商注册表自动更新（当前版本：<code>{{ registry?.version || '—' }}</code>，共 {{ registry?.providers?.length || 0 }} 家）</h3>
-            <el-button size="small" @click="handleRollbackRegistry">一键回滚</el-button>
+        <template v-if="authStore.isAdmin">
+          <el-divider />
+          <div class="registry-box">
+            <div class="reg-head">
+              <h3>全局厂商注册表热更新（仅管理员 · 当前版本：<code>{{ registry?.version || '—' }}</code>，共 {{ registry?.providers?.length || 0 }} 家）</h3>
+              <el-button size="small" @click="handleRollbackRegistry">一键回滚</el-button>
+            </div>
+            <div class="inline-row">
+              <el-input
+                v-model="cfgForm.registry_update_url"
+                placeholder="输入远程 providers.json 的 https:// 地址（如 GitHub Raw 链接）"
+                style="max-width: 480px"
+              />
+              <el-button type="primary" plain :loading="updatingReg" @click="handleUpdateRegistry(false)">
+                检查并安全更新
+              </el-button>
+            </div>
+            <el-alert
+              v-if="pendingUntrusted.length"
+              type="warning"
+              show-icon
+              :closable="false"
+              style="margin-top: 10px"
+              :title="`安全拦截：远程配置包含白名单外域名 ${pendingUntrusted.join('、')}`"
+            >
+              <el-button type="warning" size="small" @click="handleUpdateRegistry(true)">
+                我已核实这些域名安全，确认更新
+              </el-button>
+            </el-alert>
           </div>
-          <div class="inline-row">
-            <el-input
-              v-model="cfgForm.registry_update_url"
-              placeholder="输入远程 providers.json 的 https:// 地址（如 GitHub Raw 链接）"
-              style="max-width: 480px"
-            />
-            <el-button type="primary" plain :loading="updatingReg" @click="handleUpdateRegistry(false)">
-              检查并安全更新
-            </el-button>
-          </div>
-          <el-alert
-            v-if="pendingUntrusted.length"
-            type="warning"
-            show-icon
-            :closable="false"
-            style="margin-top: 10px"
-            :title="`安全拦截：远程配置包含白名单外域名 ${pendingUntrusted.join('、')}`"
-          >
-            <el-button type="warning" size="small" @click="handleUpdateRegistry(true)">
-              我已核实这些域名安全，确认更新
-            </el-button>
-          </el-alert>
+        </template>
+        <div v-else class="hint-text" style="margin-top: 8px">
+          当前已内置支持 {{ registry?.providers?.length || 0 }} 家主流大模型厂商协议（注册表版本 {{ registry?.version || '—' }}）。
         </div>
       </el-tab-pane>
 
-      <!-- 子页 3：审计日志 -->
-      <el-tab-pane label="AI 调用审计日志" name="logs">
+      <!-- 子页 3：个人 Token 账单 / 管理员全站审计日志 -->
+      <el-tab-pane :label="authStore.isAdmin ? '全站 AI 审计日志' : '我的 Token 消费记录'" name="logs">
         <div style="margin-bottom: 10px; text-align: right">
           <el-button size="small" @click="loadLogs">刷新日志</el-button>
         </div>
@@ -662,7 +763,28 @@ async function handleVisionImport() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.result-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expand-qa {
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--er-text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.expand-opts {
+  color: var(--er-muted);
 }
 
 .inline-row {

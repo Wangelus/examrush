@@ -1,14 +1,16 @@
-"""AI 统一网关（BFF 后端代理唯一持有 API Key）。
+"""AI 统一网关（BYOK 个人自备密钥 · BFF 后端安全代理）。
 
 核心职责：
-1. 配置安全持久化：读写 backend/data/ai_settings.json（已加入 .gitignore），接口永远只吐出掩码 Key；
+1. 按用户完全隔离的 BYOK 配置持久化：每位用户独立保存至 backend/data/user_ai_configs/user_{id}.json
+   （已加入 .gitignore），学生自备 Key 自费 Token，绝不共享或消耗管理员/他人额度，接口永远只吐出掩码 Key；
 2. 24 小时模型列表缓存：运行时向 /models 刷新，旧模型下线自动回退推荐模型；
-3. 每日配额限制 + 审计日志（ai_call_log）：防刷爆额度、记录 Token 消耗；
-4. 视觉能力降级链：主厂商支持看图 → 直接用；不支持 → 检查备用 vision_api_key → 仍无则友好提示降级；
+3. 每日配额限制 + 审计日志（ai_call_log）：防刷爆个人账单、记录 Token 消耗；
+4. 视觉能力降级链：主厂商支持看图 → 直接用；不支持 → 检查个人备用 vision_api_key → 仍无则友好提示降级；
 5. 无 Key 优雅降级 & Mock 演示模式：没配 Key 不影响系统其他功能，开启 Mock 模式可零成本完整演示。
 """
 from datetime import datetime, timedelta
 import json
+from pathlib import Path
 import re
 from typing import Any
 
@@ -30,6 +32,7 @@ from .prompts import (
 from .registry import load_registry
 
 AI_SETTINGS_PATH = BASE_DIR / "data" / "ai_settings.json"
+USER_AI_CONFIG_DIR = BASE_DIR / "data" / "user_ai_configs"
 MODEL_CACHE_TTL_HOURS = 24
 MAX_MATERIAL_CHARS = 12000
 
@@ -80,32 +83,48 @@ def sanitize_error(exc: Exception, secrets: list[str]) -> str:
     return msg[:300]
 
 
-def load_ai_config() -> AIRuntimeConfig:
-    """加载运行配置：ai_settings.json 优先，缺失字段回退到 .env。"""
+def get_user_config_path(user_id: int | None = None) -> Path:
+    """每个用户拥有完全独立的 BYOK 密钥配置文件，防止学生之间或学生与管理员串用 Key。"""
+    if user_id is None:
+        return AI_SETTINGS_PATH
+    return USER_AI_CONFIG_DIR / f"user_{int(user_id)}.json"
+
+
+def load_ai_config(user_id: int | None = None, allow_env_fallback: bool = False) -> AIRuntimeConfig:
+    """加载指定用户的个人 BYOK 配置；仅管理员允许在未配置个人文件时回退读取服务端 .env。"""
+    path = get_user_config_path(user_id)
     data: dict[str, Any] = {}
-    if AI_SETTINGS_PATH.exists():
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    elif allow_env_fallback and AI_SETTINGS_PATH.exists():
+        # 兼容旧版单文件管理员配置平滑迁移
         try:
             data = json.loads(AI_SETTINGS_PATH.read_text(encoding="utf-8"))
         except Exception:
             data = {}
 
     cfg = AIRuntimeConfig.model_validate(data)
-    if not cfg.api_key and settings.ai_api_key:
-        cfg.api_key = settings.ai_api_key
-    if not cfg.base_url and settings.ai_base_url:
-        cfg.base_url = settings.ai_base_url
-    if not cfg.vision_api_key and settings.ai_vision_api_key:
-        cfg.vision_api_key = settings.ai_vision_api_key
-    if not cfg.registry_update_url and settings.ai_registry_update_url:
-        cfg.registry_update_url = settings.ai_registry_update_url
+    if allow_env_fallback:
+        if not cfg.api_key and settings.ai_api_key:
+            cfg.api_key = settings.ai_api_key
+        if not cfg.base_url and settings.ai_base_url:
+            cfg.base_url = settings.ai_base_url
+        if not cfg.vision_api_key and settings.ai_vision_api_key:
+            cfg.vision_api_key = settings.ai_vision_api_key
+        if not cfg.registry_update_url and settings.ai_registry_update_url:
+            cfg.registry_update_url = settings.ai_registry_update_url
     if "daily_limit_per_user" not in data:
         cfg.daily_limit_per_user = settings.ai_daily_limit_per_user
     return cfg
 
 
-def save_ai_config(cfg: AIRuntimeConfig) -> None:
-    AI_SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    AI_SETTINGS_PATH.write_text(cfg.model_dump_json(indent=2), encoding="utf-8")
+def save_ai_config(cfg: AIRuntimeConfig, user_id: int | None = None) -> None:
+    path = get_user_config_path(user_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(cfg.model_dump_json(indent=2), encoding="utf-8")
 
 
 def _is_cache_expired(cached_at: str) -> bool:
@@ -118,7 +137,11 @@ def _is_cache_expired(cached_at: str) -> bool:
         return True
 
 
-def refresh_models_for_config(cfg: AIRuntimeConfig, force: bool = False) -> AIRuntimeConfig:
+def refresh_models_for_config(
+    cfg: AIRuntimeConfig,
+    force: bool = False,
+    user_id: int | None = None,
+) -> AIRuntimeConfig:
     """刷新厂商最新模型列表并缓存 24 小时；若旧模型下线则自动回退推荐模型。"""
     if cfg.mock_mode:
         mock_models = create_adapter("mock", "", "").list_models()
@@ -160,7 +183,7 @@ def refresh_models_for_config(cfg: AIRuntimeConfig, force: bool = False) -> AIRu
         cfg.vision_model = probe.recommended_vision_model
     cfg.supports_vision = bool(cfg.vision_model)
     cfg.models_cached_at = datetime.now().isoformat(timespec="seconds")
-    save_ai_config(cfg)
+    save_ai_config(cfg, user_id=user_id)
     return cfg
 
 
@@ -182,13 +205,13 @@ def _check_quota(db: Session, user_id: int, cfg: AIRuntimeConfig) -> None:
         raise ValueError(f"今日 AI 调用已达上限（{used}/{cfg.daily_limit_per_user} 次），请明日再试")
 
 
-def get_ai_status(db: Session, user_id: int) -> dict[str, Any]:
-    cfg = load_ai_config()
+def get_ai_status(db: Session, user_id: int, is_admin: bool = False) -> dict[str, Any]:
+    cfg = load_ai_config(user_id=user_id, allow_env_fallback=is_admin)
     reg = load_registry()
     used_today = get_user_daily_usage(db, user_id)
 
     if cfg.mock_mode:
-        cfg = refresh_models_for_config(cfg, force=False)
+        cfg = refresh_models_for_config(cfg, force=False, user_id=user_id)
         mode = "mock"
         enabled = True
         has_vision = True
@@ -204,9 +227,10 @@ def get_ai_status(db: Session, user_id: int) -> dict[str, Any]:
     return {
         "enabled": enabled,
         "mode": mode,
+        "billing_mode": "byok",
         "mock_mode": cfg.mock_mode,
         "provider_id": cfg.provider_id,
-        "provider_name": cfg.provider_name or ("未配置" if mode == "disabled" else cfg.provider_id),
+        "provider_name": cfg.provider_name or ("未配置个人 Key" if mode == "disabled" else cfg.provider_id),
         "protocol": cfg.protocol,
         "base_url": cfg.base_url,
         "masked_api_key": mask_api_key(cfg.api_key),
@@ -224,7 +248,7 @@ def get_ai_status(db: Session, user_id: int) -> dict[str, Any]:
         "used_today": used_today,
         "remaining_today": max(0, cfg.daily_limit_per_user - used_today),
         "registry_version": reg.version,
-        "registry_update_url": cfg.registry_update_url,
+        "registry_update_url": cfg.registry_update_url if is_admin else "",
     }
 
 
@@ -258,11 +282,12 @@ def generate_questions_via_ai(
     material_text: str,
     count: int = 5,
     types: list[str] | None = None,
+    is_admin: bool = False,
 ) -> tuple[list[AIQuestionDraft], dict[str, Any]]:
-    """通过 AI 网关生成结构化变式题目（含配额检查、防注入包装、JSON 校验、审计日志）。"""
-    cfg = load_ai_config()
+    """通过个人 BYOK AI 网关生成结构化变式题目（含配额检查、防注入包装、JSON 校验、审计日志）。"""
+    cfg = load_ai_config(user_id=user_id, allow_env_fallback=is_admin)
     if not cfg.mock_mode and not cfg.api_key:
-        raise ValueError("尚未配置 AI API Key（可在「AI 网关设置」填入 Key，或先开启「离线 Mock 演示模式」体验）")
+        raise ValueError("尚未配置个人 API Key（请在「我的 API Key 设置」填入自己的 Key，或先开启「离线 Mock 演示模式」体验）")
 
     _check_quota(db, user_id, cfg)
 
@@ -272,7 +297,7 @@ def generate_questions_via_ai(
     if len(text) > MAX_MATERIAL_CHARS:
         text = text[:MAX_MATERIAL_CHARS]
 
-    cfg = refresh_models_for_config(cfg, force=False)
+    cfg = refresh_models_for_config(cfg, force=False, user_id=user_id)
     if not cfg.mock_mode and not cfg.text_model:
         raise ValueError("当前厂商尚未选择可用文本模型，请在设置页点击「自动识别并拉取模型」")
 
@@ -313,11 +338,12 @@ def extract_questions_from_images_via_ai(
     user_id: int,
     images: list[ImageInput],
     extra_note: str = "",
+    is_admin: bool = False,
 ) -> tuple[list[AIQuestionDraft], dict[str, Any]]:
-    """通过 AI 视觉能力从图片/扫描 PDF 抽取题目（支持主厂商 → 备用看图厂商降级链）。"""
-    cfg = load_ai_config()
+    """通过个人 BYOK AI 视觉能力从图片/扫描 PDF 抽取题目（支持主厂商 → 备用看图厂商降级链）。"""
+    cfg = load_ai_config(user_id=user_id, allow_env_fallback=is_admin)
     if not cfg.mock_mode and not cfg.api_key and not cfg.vision_api_key:
-        raise ValueError("尚未配置 AI API Key（可在「AI 网关设置」填入支持看图的 Key，或开启「离线 Mock 演示模式」）")
+        raise ValueError("尚未配置个人 API Key（请在「我的 API Key 设置」填入支持看图的 Key，或开启「离线 Mock 演示模式」）")
 
     _check_quota(db, user_id, cfg)
     if not images:
@@ -333,7 +359,7 @@ def extract_questions_from_images_via_ai(
         model_name = "mock-vision-v1"
         json_mode = True
     else:
-        cfg = refresh_models_for_config(cfg, force=False)
+        cfg = refresh_models_for_config(cfg, force=False, user_id=user_id)
         if cfg.api_key and cfg.vision_model:
             protocol = cfg.protocol
             api_key = cfg.api_key
@@ -343,7 +369,7 @@ def extract_questions_from_images_via_ai(
             model_name = cfg.vision_model
             json_mode = cfg.supports_json_mode
         elif cfg.vision_api_key:
-            # 降级链第 2 环：路由到备用看图专用 Key
+            # 降级链第 2 环：路由到个人备用看图专用 Key
             if not cfg.vision_fallback_model:
                 v_probe = probe_provider(cfg.vision_api_key, base_url=cfg.vision_base_url, provider_id=cfg.vision_provider_id)
                 if not v_probe.ok or not v_probe.recommended_vision_model:
@@ -352,7 +378,7 @@ def extract_questions_from_images_via_ai(
                 cfg.vision_protocol = v_probe.protocol
                 cfg.vision_base_url = v_probe.base_url
                 cfg.vision_fallback_model = v_probe.recommended_vision_model
-                save_ai_config(cfg)
+                save_ai_config(cfg, user_id=user_id)
             protocol = cfg.vision_protocol
             api_key = cfg.vision_api_key
             base_url = cfg.vision_base_url

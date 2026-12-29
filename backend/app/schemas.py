@@ -367,7 +367,8 @@ class AIRegistryUpdateRequest(BaseModel):
 
 
 class AIGenerateRequest(BaseModel):
-    subject_id: int
+    subject_id: int | None = None
+    subject_name: str = Field(default="", max_length=100)
     material_text: str = Field(..., min_length=10, max_length=15000)
     count: int = Field(default=5, ge=1, le=15)
     types: list[QuestionType] = Field(default_factory=list)

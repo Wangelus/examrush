@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Favorite, Question, Subject, User, WrongBook
+from ..models import Favorite, ImportJob, Question, Subject, User, WrongBook
 from ..security import get_current_user
 from ..services.exporter import (
     render_custom_offline_html,
@@ -157,4 +157,47 @@ def export_custom_pack(
         content=content.encode("utf-8"),
         media_type="text/html; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename=\"examrush_export.html\"; filename*=UTF-8''{encoded}"},
+    )
+
+
+@router.get("/jobs/{job_id}")
+def export_import_job_pack(
+    job_id: int,
+    fmt: str = Query(default="html", alias="format", pattern="^(html|md)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """导出指定 AI/导入任务产出的题目包（仅限任务创建者本人或管理员），方便学生将自费生成的题目一键导出离线刷题。"""
+    job = db.get(ImportJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="导入/生成记录不存在")
+    if job.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权导出他人的生成记录")
+
+    questions = list(
+        db.scalars(select(Question).where(Question.import_job_id == job.id).order_by(Question.id.asc())).all()
+    )
+    if not questions:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该批次暂无可导出的题目")
+
+    subject = db.get(Subject, job.subject_id)
+    title = f"{subject.name + '-' if subject else ''}{job.filename.rsplit('.', 1)[0]}"
+    desc = f"由 {current_user.nickname or current_user.username} 通过 AI 刷题助手生成（{job.message}）"
+    storage_key = f"examrush_ai_job_{job.id}_v1"
+
+    if fmt == "md":
+        content = render_questions_markdown(title, desc, questions)
+        encoded = quote(f"{title}.md")
+        return Response(
+            content=content.encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename=\"examrush_ai.md\"; filename*=UTF-8''{encoded}"},
+        )
+
+    content = render_custom_offline_html(title, desc, storage_key, questions)
+    encoded = quote(f"{title}.html")
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/html; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename=\"examrush_ai.html\"; filename*=UTF-8''{encoded}"},
     )
