@@ -20,7 +20,11 @@ from .database import Base, SessionLocal, engine, get_db
 from .routers import ai, auth, community, exams, export, imports, practice, questions, stats, subjects, wrongbook
 from .security import hash_password
 
-FRONTEND_DIST_DIR = BASE_DIR.parent / "frontend" / "dist"
+_FRONTEND_DIST_CANDIDATES = (
+    BASE_DIR.parent / "frontend" / "dist",
+    BASE_DIR.parent / "前端" / "dist",
+)
+FRONTEND_DIST_DIR = next((p for p in _FRONTEND_DIST_CANDIDATES if p.is_dir()), _FRONTEND_DIST_CANDIDATES[0])
 
 
 def ensure_default_admin(db: Session) -> None:
